@@ -1,0 +1,254 @@
+use anyhow::anyhow;
+use egui::{Layout, RichText};
+
+use crate::{
+    editor_screen::EditorState, game_screen::GameScreenState,
+    game_selector_screen::GameSelectorState, storage::persistence::AppState,
+};
+
+pub enum Screen {
+    MainMenu,
+    GameSelector,
+    Game,
+    Editor,
+}
+
+pub struct GameApp {
+    current_screen: Screen,
+    app_state: AppState,
+    game_state: GameScreenState,
+    game_selector_state: GameSelectorState,
+    editor_state: EditorState,
+}
+
+impl GameApp {
+    pub fn new_with_state(app_state: AppState) -> Self {
+        Self {
+            app_state,
+            ..Default::default()
+        }
+    }
+}
+
+impl Default for GameApp {
+    fn default() -> Self {
+        Self {
+            current_screen: Screen::MainMenu,
+            app_state: AppState::default(),
+            game_state: GameScreenState::default(),
+            game_selector_state: GameSelectorState::default(),
+            editor_state: EditorState::default(),
+            // ...
+        }
+    }
+}
+
+impl eframe::App for GameApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        match self.current_screen {
+            Screen::MainMenu => self.show_main_menu(ui),
+            Screen::Editor => self.show_editor(ui),
+            Screen::GameSelector => self.show_game_selector(ui),
+            Screen::Game => self.show_game(ui),
+        }
+    }
+}
+
+impl GameApp {
+    fn show_main_menu(&mut self, ui: &mut egui::Ui) {
+        let central_panel = egui::CentralPanel::default();
+        let central_panel_color = egui::Color32::from_rgba_unmultiplied_const(90, 0, 130, 120);
+
+        central_panel
+            .frame(egui::Frame {
+                fill: central_panel_color,
+                ..Default::default()
+            })
+            .show_inside(ui, |ui| {
+                let available_height = ui.available_height();
+                let available_width = ui.available_width();
+
+                let n_buttons = 4.0;
+
+                let spacing = (available_height * 0.4) / (n_buttons + 1.0);
+                let buttons_height = (available_height * 0.6) / n_buttons;
+                let buttons_width = available_width / 4.0;
+                let text_size = buttons_height * 0.3;
+
+                ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
+                    ui.add_space(spacing);
+
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Quick Game").size(text_size))
+                                .min_size([buttons_width, buttons_height].into()),
+                        )
+                        .clicked()
+                    {
+                        {
+                            self.go_to_game_screen();
+                        }
+                    };
+
+                    ui.add_space(spacing);
+
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("New Game").size(text_size))
+                                .min_size([buttons_width, buttons_height].into()),
+                        )
+                        .clicked()
+                    {
+                        {
+                            self.current_screen = Screen::GameSelector;
+                        }
+                    };
+
+                    ui.add_space(spacing);
+
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Editor").size(text_size))
+                                .min_size([buttons_width, buttons_height].into()),
+                        )
+                        .clicked()
+                    {
+                        {
+                            self.current_screen = Screen::Editor;
+                        }
+                    };
+
+                    ui.add_space(spacing);
+
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Exit").size(text_size))
+                                .min_size([buttons_width, buttons_height].into()),
+                        )
+                        .clicked()
+                    {
+                        {
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    };
+                })
+            });
+    }
+    fn show_editor(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("editor screen top panel").show_inside(ui, |ui| {
+            let available_size = ui.available_size();
+            let desired_size = (available_size.x, available_size.y * 0.1).into();
+
+            ui.allocate_ui_with_layout(
+                desired_size,
+                Layout::centered_and_justified(egui::Direction::LeftToRight),
+                |ui| {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Max), |ui| {
+                        ui.label(format!("Editing {}", self.editor_state.current_level));
+                        if ui.button("Back").clicked() {
+                            self.current_screen = Screen::MainMenu;
+                        }
+                    })
+                },
+            );
+        });
+        egui::Panel::bottom("editor screen bottom panel").show_inside(ui, |ui| {
+            if ui.button("Start Game with current config").clicked() {
+                if let Err(e) = self.go_to_game_screen() {
+                    self.editor_state.last_error = Some(e.to_string());
+                }
+            }
+            self.editor_state.show_error(ui);
+        });
+        egui::CentralPanel::default().show_inside(ui, |ui| {
+            self.editor_state.show(ui);
+        });
+    }
+
+    fn show_game_selector(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::bottom("game selector botton panel").show_inside(ui, |ui| {
+            if let Some(err) = &self.game_selector_state.last_error {
+                ui.colored_label(egui::Color32::RED, err);
+            }
+        });
+
+        egui::CentralPanel::default().show_inside(ui, |ui| {
+            self.game_selector_state.show(ui);
+            ui.add_space(20.0);
+
+            ui.horizontal(|ui| {
+                if ui.button("Start Game").clicked() {
+                    // Here you would initialize self.active_game and self.visual_board
+                    // based on the selected board/rules.
+                    // self.current_screen = Screen::Game;
+                    if let Err(e) = self.go_to_game_screen() {
+                        self.game_selector_state.last_error = Some(e.to_string());
+                    }
+                }
+
+                if ui.button("Back").clicked() {
+                    self.current_screen = Screen::MainMenu;
+                }
+            });
+        });
+    }
+    fn show_game(&mut self, ui: &mut egui::Ui) {
+        self.show_game_screen_top_panel(ui);
+
+        egui::CentralPanel::default().show_inside(ui, |ui| {
+            self.game_state.show(ui);
+        });
+    }
+
+    fn go_to_game_screen(&mut self) -> anyhow::Result<()> {
+        match self.current_screen {
+            Screen::MainMenu => todo!(),
+            Screen::GameSelector => {
+                self.game_state = {
+                    if !self.game_selector_state.poset_with_layout.data.is_valid() {
+                        return Err(anyhow!("The poset is not valid"));
+                    }
+                    GameScreenState::try_from(self.game_selector_state.clone())?
+                };
+                self.current_screen = Screen::Game;
+            }
+            Screen::Game => {}
+            Screen::Editor => {
+                self.game_state = {
+                    if !self.editor_state.poset_with_layout.data.is_valid() {
+                        return Err(anyhow!("The poset is not valid"));
+                    }
+                    GameScreenState::try_from(self.editor_state.clone())?
+                };
+                self.current_screen = Screen::Game;
+            }
+        }
+
+        Ok(())
+    }
+    fn show_game_screen_top_panel(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("game_screen_top_panel")
+            .show_separator_line(true)
+            .show_inside(ui, |ui| {
+                if ui.button("Main Menu").clicked() {
+                    self.current_screen = Screen::MainMenu;
+                }
+                ui.label("Game Screen");
+
+                let game = &mut self.game_state.active_game;
+
+                if ui.button("Restart Game").clicked() {
+                    game.reset();
+                }
+
+                if let Some(current_player) = game.current_player() {
+                    ui.label(format!("Current turn: {current_player}"));
+                } else {
+                    let result = game
+                        .result()
+                        .expect("game should be finished if it is not the turn of any player");
+                    ui.label(format!("{result}"));
+                };
+            });
+    }
+}

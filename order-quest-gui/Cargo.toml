@@ -1,0 +1,15 @@
+[package]
+name = "orderquest"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.102"
+colourado = "0.2.0"
+directories = "6.0.0"
+eframe = "0.34.3"
+egui = { version = "0.34.3", features = ["serde"] }
+epaint = "0.34.3"
+poset-game = { path = "../poset-game" }
+ron = "0.12.1"
+serde = { version = "1.0.228", features = ["derive"] }
