@@ -5,25 +5,16 @@ use poset_game::{
     game::rules::{PlayerId, PlayerRole},
     pattern::{explicit_sets::WinningSet, fixed_connection::FixedConnectionConfig},
 };
-use serde::{Deserialize, Serialize};
 
 use crate::{
-    board_renderer::{
-        BoardConfig, BoardPosition, EvaluatorOverlay, ExplicitSetsHighlight, NodeColorMode, Poset,
-        PosetRenderer, WithLayout,
-    },
-    game_screen::RulesConfig,
-    storage::contents::{
-        self, ContentLevel, DialogRequest, FileName, FileType, SaveLoadMenu, SavedFile,
-    },
+    board_renderer::{BoardPosition, NodeColorMode, PosetRenderer, WithLayout},
+    game_screen::{EvaluatorConfig, RulesConfig},
+    storage::contents::{ContentLevel, DialogRequest, SaveLoadMenu},
 };
 
 #[derive(Debug, Default, Clone)]
 pub struct EditorState {
-    pub poset_with_layout: WithLayout<Poset>,
-    pub evaluator_config: Option<EvaluatorConfig>,
-    pub first_player_role: Option<PlayerRole>,
-    pub second_player_role: Option<PlayerRole>,
+    pub rules: WithLayout<RulesConfig>,
 
     pub renderer: PosetRenderer,
     pub current_level: EditorLevel,
@@ -44,10 +35,12 @@ impl EditorState {
         });
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
-            let evaluator_overlay = match &self.evaluator_config {
-                Some(config) => config.new_evaluator_overlay(),
-                None => None,
-            };
+            let evaluator_overlay = self
+                .rules
+                .data
+                .board
+                .evaluator_config
+                .new_evaluator_overlay();
 
             let node_color_mode = self
                 .edit_mode
@@ -55,17 +48,17 @@ impl EditorState {
 
             let interaction = self.renderer.show(
                 ui,
-                &self.poset_with_layout,
+                &self.rules.data.board.poset,
+                &self.rules.poset_layout,
                 evaluator_overlay,
                 &node_color_mode,
-                Some(&self.edit_mode),
             );
 
             if let Some(node_clicked) = interaction.clicked_node {
                 match &mut self.edit_mode {
                     EditMode::AddEdge { pending_source } => match pending_source {
                         Some(source) => {
-                            if let Err(e) = self.poset_with_layout.add_edge(*source, node_clicked) {
+                            if let Err(e) = self.rules.add_edge(*source, node_clicked) {
                                 self.last_error = Some(e.to_string());
                             } else {
                                 self.edit_mode = EditMode::AddEdge {
@@ -79,7 +72,7 @@ impl EditorState {
                             }
                         }
                     },
-                    EditMode::Delete => self.poset_with_layout.delete_node(&node_clicked),
+                    EditMode::Delete => self.rules.delete_node(&node_clicked),
                     EditMode::Select { selected } => {
                         if selected.contains(&node_clicked) {
                             selected.remove(&node_clicked)
@@ -100,14 +93,14 @@ impl EditorState {
 
             if let Some(canvas_pos) = interaction.clicked_canvas {
                 match self.edit_mode {
-                    EditMode::PlaceNode => self.poset_with_layout.add_node(canvas_pos),
+                    EditMode::PlaceNode => self.rules.add_node(canvas_pos),
                     _ => (),
                 }
             }
 
             if let Some((board_pos, delta)) = interaction.dragged_node {
                 match self.edit_mode {
-                    EditMode::MoveNode => self.poset_with_layout.move_node(&board_pos, delta),
+                    EditMode::MoveNode => self.rules.move_node(&board_pos, delta),
                     _ => (),
                 }
             }
@@ -155,44 +148,42 @@ impl EditorState {
     }
 
     fn show_config_level_tools(&mut self, ui: &mut egui::Ui) {
-        let eval_config = &mut self.evaluator_config;
+        let eval_config = &mut self.rules.data.board.evaluator_config;
 
         let current_text = match eval_config {
-            Some(EvaluatorConfig::ExplicitSets(_)) => "Explicit Sets",
-            Some(EvaluatorConfig::FixedConnection(_)) => "Fixed Connection",
-            None => "",
+            EvaluatorConfig::ExplicitSets(_) => "Explicit Sets",
+            EvaluatorConfig::FixedConnection(_) => "Fixed Connection",
         };
         egui::ComboBox::from_label("Evaluator Config")
             .selected_text(format! {"{}", current_text})
             .show_ui(ui, |ui| {
                 if ui
                     .selectable_label(
-                        matches!(eval_config, Some(EvaluatorConfig::ExplicitSets(_))),
+                        matches!(eval_config, EvaluatorConfig::ExplicitSets(_)),
                         "Explicit Sets",
                     )
                     .clicked()
                 {
-                    *eval_config = Some(EvaluatorConfig::ExplicitSets(vec![]));
+                    *eval_config = EvaluatorConfig::ExplicitSets(vec![]);
                     self.edit_mode.new_winning_set();
                 };
                 if ui
                     .selectable_label(
-                        matches!(eval_config, Some(EvaluatorConfig::FixedConnection(_))),
+                        matches!(eval_config, EvaluatorConfig::FixedConnection(_)),
                         "Fixed Connection",
                     )
                     .clicked()
                 {
-                    *eval_config = Some(EvaluatorConfig::FixedConnection(
-                        FixedConnectionConfig::default(),
-                    ));
+                    *eval_config =
+                        EvaluatorConfig::FixedConnection(FixedConnectionConfig::default());
                     match self.edit_mode {
                         EditMode::Select { selected: _ } => (),
                         _ => self.edit_mode.new_selection(),
                     }
                 };
             });
-        match &mut self.evaluator_config {
-            Some(EvaluatorConfig::ExplicitSets(sets)) => {
+        match &mut self.rules.data.board.evaluator_config {
+            EvaluatorConfig::ExplicitSets(sets) => {
                 if ui.button("Winning set").clicked() {
                     self.edit_mode.new_winning_set();
                 }
@@ -211,14 +202,13 @@ impl EditorState {
                     }
                 }
             }
-            Some(EvaluatorConfig::FixedConnection(_)) => {
+            EvaluatorConfig::FixedConnection(_) => {
                 if ui.button("Neighbor edge").clicked() {
                     self.edit_mode = EditMode::AddEdge {
                         pending_source: None,
                     }
                 }
             }
-            None => {}
         }
 
         if ui.button("Poset").clicked() {
@@ -232,51 +222,51 @@ impl EditorState {
 
     fn show_rules_level_tools(&mut self, ui: &mut egui::Ui) {
         egui::ComboBox::from_label("First Player")
-            .selected_text(format! {"{:?}", self.first_player_role})
+            .selected_text(format! {"{:?}", self.rules.data.first_player_role})
             .show_ui(ui, |ui| {
                 ui.selectable_value(
-                    &mut self.first_player_role,
-                    Some(PlayerRole::Maker),
+                    &mut self.rules.data.first_player_role,
+                    PlayerRole::Maker,
                     "Maker",
                 );
                 ui.selectable_value(
-                    &mut self.first_player_role,
-                    Some(PlayerRole::Breaker),
+                    &mut self.rules.data.first_player_role,
+                    PlayerRole::Breaker,
                     "Breaker",
                 );
                 ui.selectable_value(
-                    &mut self.first_player_role,
-                    Some(PlayerRole::Avoider),
+                    &mut self.rules.data.first_player_role,
+                    PlayerRole::Avoider,
                     "Avoider",
                 );
                 ui.selectable_value(
-                    &mut self.first_player_role,
-                    Some(PlayerRole::Enforcer),
+                    &mut self.rules.data.first_player_role,
+                    PlayerRole::Enforcer,
                     "Enforcer",
                 );
             });
 
         egui::ComboBox::from_label("Second Player")
-            .selected_text(format! {"{:?}", self.second_player_role})
+            .selected_text(format! {"{:?}", self.rules.data.second_player_role})
             .show_ui(ui, |ui| {
                 ui.selectable_value(
-                    &mut self.second_player_role,
-                    Some(PlayerRole::Maker),
+                    &mut self.rules.data.second_player_role,
+                    PlayerRole::Maker,
                     "Maker",
                 );
                 ui.selectable_value(
-                    &mut self.second_player_role,
-                    Some(PlayerRole::Breaker),
+                    &mut self.rules.data.second_player_role,
+                    PlayerRole::Breaker,
                     "Breaker",
                 );
                 ui.selectable_value(
-                    &mut self.second_player_role,
-                    Some(PlayerRole::Avoider),
+                    &mut self.rules.data.second_player_role,
+                    PlayerRole::Avoider,
                     "Avoider",
                 );
                 ui.selectable_value(
-                    &mut self.second_player_role,
-                    Some(PlayerRole::Enforcer),
+                    &mut self.rules.data.second_player_role,
+                    PlayerRole::Enforcer,
                     "Enforcer",
                 );
             });
@@ -300,168 +290,11 @@ impl EditorState {
 
     fn handle_dialog_request(&mut self, request: DialogRequest) -> anyhow::Result<()> {
         match request {
-            DialogRequest::Save { file_type, name } => self.save_as(file_type, &name),
-            DialogRequest::Load { file_type, name } => self.load_as(file_type, &name),
+            DialogRequest::Save { file_type, name } => {
+                self.rules.save_as(file_type, name, None, vec![])
+            }
+            DialogRequest::Load { file_type, name } => self.rules.load_as(file_type, &name),
         }
-    }
-
-    fn save_as(&mut self, file_type: FileType, name: &FileName) -> anyhow::Result<()> {
-        let metadata = contents::Metadata {
-            name: name.to_string(),
-            description: None,
-            tags: vec![],
-        };
-        match (file_type.level, file_type.positioned) {
-            (ContentLevel::Poset, true) => {
-                let file = SavedFile::<WithLayout<Poset>> {
-                    version: 1,
-                    metadata,
-                    data: self.poset_with_layout.clone(),
-                };
-                file_type.save_file(name, &file)
-            }
-            (ContentLevel::Poset, false) => {
-                let file = SavedFile::<Poset> {
-                    version: 1,
-                    metadata,
-                    data: self.poset_with_layout.data.clone(),
-                };
-                file_type.save_file(name, &file)
-            }
-            (ContentLevel::Board, true) => {
-                let evaluator_config = self.evaluator_config.clone().ok_or_else(|| {
-                    anyhow::anyhow!("define a pattern evaluator before saving a board")
-                })?;
-                let positioned_board = WithLayout::<BoardConfig> {
-                    data: BoardConfig {
-                        poset: self.poset_with_layout.data.clone(),
-                        evaluator_config,
-                    },
-                    layout: self.poset_with_layout.layout.clone(),
-                };
-                let file = SavedFile::<WithLayout<BoardConfig>> {
-                    version: 1,
-                    metadata,
-                    data: positioned_board,
-                };
-                file_type.save_file(name, &file)
-            }
-            (ContentLevel::Board, false) => {
-                let evaluator_config = self.evaluator_config.clone().ok_or_else(|| {
-                    anyhow::anyhow!("define a pattern evaluator before saving a board")
-                })?;
-                let board = BoardConfig {
-                    poset: self.poset_with_layout.data.clone(),
-                    evaluator_config,
-                };
-                let file = SavedFile::<BoardConfig> {
-                    version: 1,
-                    metadata,
-                    data: board,
-                };
-                file_type.save_file(name, &file)
-            }
-            (ContentLevel::Rules, true) => {
-                let evaluator_config = self.evaluator_config.clone().ok_or_else(|| {
-                    anyhow::anyhow!("define a pattern evaluator before saving a ruleset")
-                })?;
-                let first_player_role = self.first_player_role.ok_or_else(|| {
-                    anyhow::anyhow!("define both player roles before saving a ruleset")
-                })?;
-                let second_player_role = self.second_player_role.ok_or_else(|| {
-                    anyhow::anyhow!("define both player roles before saving a ruleset")
-                })?;
-                let positioned_rules = WithLayout::<RulesConfig> {
-                    data: RulesConfig {
-                        board: BoardConfig {
-                            poset: self.poset_with_layout.data.clone(),
-                            evaluator_config,
-                        },
-                        first_player_role,
-                        second_player_role,
-                    },
-                    layout: self.poset_with_layout.layout.clone(),
-                };
-                let file = SavedFile::<WithLayout<RulesConfig>> {
-                    version: 1,
-                    metadata,
-                    data: positioned_rules,
-                };
-                file_type.save_file(name, &file)
-            }
-            (ContentLevel::Rules, false) => {
-                let evaluator_config = self.evaluator_config.clone().ok_or_else(|| {
-                    anyhow::anyhow!("define a pattern evaluator before saving a ruleset")
-                })?;
-                let first_player_role = self.first_player_role.ok_or_else(|| {
-                    anyhow::anyhow!("define both player roles before saving a ruleset")
-                })?;
-                let second_player_role = self.second_player_role.ok_or_else(|| {
-                    anyhow::anyhow!("define both player roles before saving a ruleset")
-                })?;
-                let rules = RulesConfig {
-                    board: BoardConfig {
-                        poset: self.poset_with_layout.data.clone(),
-                        evaluator_config,
-                    },
-                    first_player_role,
-                    second_player_role,
-                };
-                let file = SavedFile::<RulesConfig> {
-                    version: 1,
-                    metadata,
-                    data: rules,
-                };
-                file_type.save_file(name, &file)
-            }
-        }
-    }
-
-    fn load_as(&mut self, file_type: FileType, name: &FileName) -> anyhow::Result<()> {
-        match (file_type.level, file_type.positioned) {
-            (ContentLevel::Poset, true) => {
-                let file: SavedFile<WithLayout<Poset>> = file_type.load_file(name)?;
-                self.poset_with_layout = file.data;
-                self.evaluator_config = None;
-            }
-            (ContentLevel::Poset, false) => {
-                let file: SavedFile<Poset> = file_type.load_file(name)?;
-                self.poset_with_layout = WithLayout::<Poset>::with_default_layout(file.data);
-                self.evaluator_config = None;
-            }
-            (ContentLevel::Board, true) => {
-                let file: SavedFile<WithLayout<BoardConfig>> = file_type.load_file(name)?;
-                self.poset_with_layout = WithLayout::<Poset> {
-                    data: file.data.data.poset,
-                    layout: file.data.layout,
-                };
-                self.evaluator_config = Some(file.data.data.evaluator_config);
-            }
-            (ContentLevel::Board, false) => {
-                let file: SavedFile<BoardConfig> = file_type.load_file(name)?;
-                self.poset_with_layout = WithLayout::<Poset>::with_default_layout(file.data.poset);
-                self.evaluator_config = Some(file.data.evaluator_config);
-            }
-            (ContentLevel::Rules, true) => {
-                let file: SavedFile<WithLayout<RulesConfig>> = file_type.load_file(name)?;
-                self.poset_with_layout = WithLayout::<Poset> {
-                    data: file.data.data.board.poset,
-                    layout: file.data.layout,
-                };
-                self.evaluator_config = Some(file.data.data.board.evaluator_config);
-                self.first_player_role = Some(file.data.data.first_player_role);
-                self.second_player_role = Some(file.data.data.second_player_role);
-            }
-            (ContentLevel::Rules, false) => {
-                let file: SavedFile<RulesConfig> = file_type.load_file(name)?;
-                self.poset_with_layout =
-                    WithLayout::<Poset>::with_default_layout(file.data.board.poset);
-                self.evaluator_config = Some(file.data.board.evaluator_config);
-                self.first_player_role = Some(file.data.first_player_role);
-                self.second_player_role = Some(file.data.second_player_role);
-            }
-        }
-        Ok(())
     }
 
     pub fn show_error(&self, ui: &mut egui::Ui) {
@@ -568,33 +401,5 @@ impl EditMode {
 impl Default for EditMode {
     fn default() -> Self {
         Self::PlaceNode
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum EvaluatorConfig {
-    ExplicitSets(Vec<WinningSet>),
-    FixedConnection(FixedConnectionConfig),
-}
-
-impl EvaluatorConfig {
-    fn new_evaluator_overlay(&self) -> Option<EvaluatorOverlay<'_>> {
-        match &self {
-            EvaluatorConfig::ExplicitSets(sets) => Some(EvaluatorOverlay::ExplicitSets {
-                winning_sets: sets,
-                highlight_mode: ExplicitSetsHighlight::AllSets,
-            }),
-            EvaluatorConfig::FixedConnection(config) => Some(EvaluatorOverlay::FixedConnection {
-                terminal_nodes: config.terminal_nodes(),
-                neighbor_edges: config.edges(),
-                show_neighbor_edges: true,
-            }),
-        }
-    }
-}
-
-impl Default for EvaluatorConfig {
-    fn default() -> Self {
-        Self::ExplicitSets(vec![])
     }
 }

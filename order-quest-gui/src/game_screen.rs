@@ -13,8 +13,8 @@ use std::collections::HashMap;
 
 use crate::{
     board_renderer::{
-        BoardConfig, BoardPosition, EvaluatorOverlay, NodeColorMode, Poset, PosetRenderer,
-        WithLayout,
+        BoardPosition, EvaluatorOverlay, ExplicitSetsHighlight, NodeColorMode, Poset, PosetLayout,
+        PosetRenderer, WithLayout,
     },
     editor_screen::EditorState,
     game_selector_screen::GameSelectorState,
@@ -23,7 +23,7 @@ use crate::{
 #[derive(Debug, Default, Clone)]
 pub struct GameScreenState {
     pub active_game: ActiveGame,
-    pub positioned_poset: WithLayout<Poset>,
+    pub poset_layout: PosetLayout,
     pub renderer: PosetRenderer,
     pub last_error: Option<String>,
 }
@@ -43,10 +43,10 @@ impl GameScreenState {
 
         let interaction = self.renderer.show(
             ui,
-            &self.positioned_poset,
+            &self.active_game.poset(),
+            &self.poset_layout,
             Some(evaluator_overlay),
             &node_color_mode,
-            None,
         );
 
         let active_game = &mut self.active_game;
@@ -60,87 +60,56 @@ impl GameScreenState {
         }
     }
 }
+
 impl TryFrom<EditorState> for GameScreenState {
     type Error = GameError;
 
-    fn try_from(value: EditorState) -> Result<Self, Self::Error> {
-        let evaluator_config = value.evaluator_config.ok_or(GameError::InvalidRules(
-            "Couldn't find a pattern evaluator".to_string(),
-        ))?;
-        let first_player_role = value.first_player_role.ok_or(GameError::InvalidRules(
-            "Couldn't find the first player".to_string(),
-        ))?;
-        let second_player_role = value.second_player_role.ok_or(GameError::InvalidRules(
-            "Couldn't find the second player".to_string(),
-        ))?;
-        let poset = value.poset_with_layout.data.clone();
-
-        let active_game = match evaluator_config {
-            crate::editor_screen::EvaluatorConfig::ExplicitSets(winning_sets) => {
-                ActiveGame::new_with_explicit_sets(
-                    winning_sets,
-                    poset,
-                    first_player_role,
-                    second_player_role,
-                )?
-            }
-            crate::editor_screen::EvaluatorConfig::FixedConnection(fixed_connection_config) => {
-                ActiveGame::new_with_fixed_connection(
-                    fixed_connection_config,
-                    poset,
-                    first_player_role,
-                    second_player_role,
-                )?
-            }
-        };
+    fn try_from(editor: EditorState) -> Result<Self, Self::Error> {
+        let active_game = editor.rules.data.try_into()?;
 
         Ok(GameScreenState {
-            active_game: active_game,
-            positioned_poset: value.poset_with_layout,
-            renderer: value.renderer,
+            active_game,
+            poset_layout: editor.rules.poset_layout,
+            renderer: editor.renderer,
             last_error: None,
         })
     }
 }
 
 impl TryFrom<GameSelectorState> for GameScreenState {
-    type Error = GameError;
+    type Error = anyhow::Error;
 
-    fn try_from(value: GameSelectorState) -> Result<Self, Self::Error> {
-        let evaluator_config = value.evaluator_config.ok_or(GameError::InvalidRules(
-            "Couldn't find a pattern evaluator".to_string(),
-        ))?;
-        let first_player_role = value.first_player_role.ok_or(GameError::InvalidRules(
-            "Couldn't find the first player".to_string(),
-        ))?;
-        let second_player_role = value.second_player_role.ok_or(GameError::InvalidRules(
-            "Couldn't find the second player".to_string(),
-        ))?;
-        let poset = value.poset_with_layout.data.clone();
-
-        let active_game = match evaluator_config {
-            crate::editor_screen::EvaluatorConfig::ExplicitSets(winning_sets) => {
-                ActiveGame::new_with_explicit_sets(
-                    winning_sets,
-                    poset,
-                    first_player_role,
-                    second_player_role,
-                )?
+    fn try_from(selector: GameSelectorState) -> Result<Self, Self::Error> {
+        let board_config = if let Some(board) = selector.board {
+            board
+        } else if let Some(board_gen) = selector.board_generator {
+            board_gen.generate()
+        } else if let Some(poset) = selector.poset
+            && let Some(evaluator_config) = selector.evaluator
+        {
+            WithLayout::<BoardConfig> {
+                data: BoardConfig {
+                    poset: poset.data,
+                    evaluator_config,
+                },
+                poset_layout: poset.poset_layout,
             }
-            crate::editor_screen::EvaluatorConfig::FixedConnection(fixed_connection_config) => {
-                ActiveGame::new_with_fixed_connection(
-                    fixed_connection_config,
-                    poset,
-                    first_player_role,
-                    second_player_role,
-                )?
-            }
+        } else {
+            anyhow::bail!("failed to start a game because there is no way to create a board")
         };
 
+        let rules = RulesConfig {
+            board: board_config.data,
+            first_player_role: selector.first_player_role,
+            second_player_role: selector.second_player_role,
+        };
+
+        let active_game = rules.try_into()?;
+
         Ok(GameScreenState {
-            active_game: active_game,
-            positioned_poset: value.poset_with_layout,
-            renderer: value.renderer,
+            active_game,
+            poset_layout: board_config.poset_layout,
+            renderer: PosetRenderer::default(),
             last_error: None,
         })
     }
@@ -179,6 +148,13 @@ impl ActiveGame {
             first_player_role,
             second_player_role,
         )?))
+    }
+
+    pub fn poset(&self) -> &Poset {
+        match self {
+            ActiveGame::ExplicitSets(game) => game.board().poset(),
+            ActiveGame::FixedConnection(game) => game.board().poset(),
+        }
     }
 
     pub fn current_player(&self) -> Option<Player> {
@@ -236,9 +212,66 @@ impl Default for ActiveGame {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+impl TryFrom<RulesConfig> for ActiveGame {
+    type Error = GameError;
+
+    fn try_from(rules: RulesConfig) -> Result<Self, Self::Error> {
+        match rules.board.evaluator_config {
+            EvaluatorConfig::ExplicitSets(winning_sets) => ActiveGame::new_with_explicit_sets(
+                winning_sets,
+                rules.board.poset,
+                rules.first_player_role,
+                rules.second_player_role,
+            ),
+            EvaluatorConfig::FixedConnection(fixed_connection_config) => {
+                ActiveGame::new_with_fixed_connection(
+                    fixed_connection_config,
+                    rules.board.poset,
+                    rules.first_player_role,
+                    rules.second_player_role,
+                )
+            }
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct RulesConfig {
     pub board: BoardConfig,
     pub first_player_role: PlayerRole,
     pub second_player_role: PlayerRole,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct BoardConfig {
+    pub poset: Poset,
+    pub evaluator_config: EvaluatorConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum EvaluatorConfig {
+    ExplicitSets(Vec<WinningSet>),
+    FixedConnection(FixedConnectionConfig),
+}
+
+impl EvaluatorConfig {
+    pub fn new_evaluator_overlay(&self) -> Option<EvaluatorOverlay<'_>> {
+        match &self {
+            EvaluatorConfig::ExplicitSets(sets) => Some(EvaluatorOverlay::ExplicitSets {
+                winning_sets: sets,
+                highlight_mode: ExplicitSetsHighlight::AllSets,
+            }),
+            EvaluatorConfig::FixedConnection(config) => Some(EvaluatorOverlay::FixedConnection {
+                terminal_nodes: config.terminal_nodes(),
+                neighbor_edges: config.edges(),
+                show_neighbor_edges: true,
+            }),
+        }
+    }
+}
+
+impl Default for EvaluatorConfig {
+    fn default() -> Self {
+        Self::ExplicitSets(vec![])
+    }
 }

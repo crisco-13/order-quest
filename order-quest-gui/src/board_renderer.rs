@@ -13,7 +13,7 @@ use poset_game::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::editor_screen::{EditMode, EvaluatorConfig};
+use crate::game_screen::RulesConfig;
 
 const BASE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 128, 128, 60);
 const NODE_INDEX_COLOR: Color32 = Color32::WHITE;
@@ -27,7 +27,7 @@ const WINNING_SET_NODE_OUTLINE_COLOR: Color32 = Color32::GREEN;
 
 const NODE_OUTLINE_WIDTH: f32 = 3.0;
 
-type ScreenPos = Pos2;
+pub type ScreenPos = Pos2;
 pub type BoardPosition = board::Position;
 pub type Poset = poset::Poset<BoardPosition>;
 
@@ -86,24 +86,26 @@ fn canvas_to_screen(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct Layout {
+pub struct PosetLayout {
     pub node_positions: HashMap<BoardPosition, CanvasPos>,
 }
 
-impl Layout {
-    pub fn grid(m: usize, n: usize, size: f32, viewport_origin: ScreenPos) -> Self {
+impl PosetLayout {
+    pub fn grid(m: usize, n: usize) -> Self {
+        let node_size = 120.0;
+        let viewport_center: ScreenPos = (960.0, 590.0).into();
         let mut layout = HashMap::new();
 
-        let grid_width = (n as f32) * size;
-        let grid_height = (m as f32) * size;
+        let grid_width = (n as f32) * node_size;
+        let grid_height = (m as f32) * node_size;
 
-        let bottom_left_x = viewport_origin.x - grid_width / 2.0;
-        let bottom_left_y = viewport_origin.y - grid_height / 2.0;
+        let bottom_left_x = viewport_center.x - grid_width / 2.0;
+        let bottom_left_y = viewport_center.y - grid_height / 2.0;
         for i in 0..n {
             for j in 0..m {
                 let index = (i * m + j).into();
-                let x = bottom_left_x + (j as f32) * size;
-                let y = bottom_left_y + ((n - 1 - i) as f32) * size;
+                let x = bottom_left_x + (j as f32) * node_size;
+                let y = bottom_left_y + ((n - 1 - i) as f32) * node_size;
                 layout.insert(index, CanvasPos { x, y });
             }
         }
@@ -117,46 +119,42 @@ impl Layout {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WithLayout<T> {
     pub data: T,
-    pub layout: Layout,
+    pub poset_layout: PosetLayout,
 }
 
-impl WithLayout<Poset> {
+impl WithLayout<RulesConfig> {
     pub fn add_node(&mut self, canvas_pos: CanvasPos) {
-        let max_pos_index = self.layout.node_positions.keys().max();
+        let max_pos_index = self.poset_layout.node_positions.keys().max();
         let board_pos = match max_pos_index {
             Some(pos) => (pos.index() + 1).into(),
             None => 0.into(),
         };
-        self.data.add_element(board_pos);
-        self.layout.node_positions.insert(board_pos, canvas_pos);
+        self.data.board.poset.add_element(board_pos);
+        self.poset_layout
+            .node_positions
+            .insert(board_pos, canvas_pos);
     }
 
     pub fn move_node(&mut self, board_pos: &BoardPosition, delta: Vec2) {
-        if let Some(canvas_pos) = self.layout.node_positions.get_mut(board_pos) {
+        if let Some(canvas_pos) = self.poset_layout.node_positions.get_mut(board_pos) {
             canvas_pos.x += delta.x;
             canvas_pos.y += delta.y;
         }
     }
 
     pub fn delete_node(&mut self, board_pos: &BoardPosition) {
-        self.data.remove_element(board_pos);
-        self.layout.node_positions.remove(board_pos);
+        self.data.board.poset.remove_element(board_pos);
+        self.poset_layout.node_positions.remove(board_pos);
     }
 
     pub fn add_edge(&mut self, a: BoardPosition, b: BoardPosition) -> anyhow::Result<()> {
-        self.data.add_cover_checked(a, b)?;
+        self.data.board.poset.add_cover_checked(a, b)?;
         Ok(())
     }
 
     pub fn with_default_layout(poset: Poset) -> Self {
         todo!()
     }
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct BoardConfig {
-    pub poset: Poset,
-    pub evaluator_config: EvaluatorConfig,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -167,7 +165,7 @@ pub enum NodeShape {
 }
 
 impl NodeShape {
-    fn size(self) -> f32 {
+    pub fn size(self) -> f32 {
         match self {
             NodeShape::Circle { radius } => radius,
             NodeShape::Square { side } => side,
@@ -277,10 +275,10 @@ impl PosetRenderer {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        poset_with_layout: &WithLayout<Poset>,
+        poset: &Poset,
+        poset_layout: &PosetLayout,
         overlay: Option<EvaluatorOverlay<'_>>,
         color_mode: &NodeColorMode<'_>,
-        edit_mode: Option<&EditMode>,
     ) -> PosetInteraction {
         let mut poset_interaction = PosetInteraction::default();
 
@@ -290,24 +288,16 @@ impl PosetRenderer {
 
         let canvas_shape_size = self.node_shape.size();
 
-        let interacted_node = self.interacted_node(
-            viewport_origin,
-            poset_with_layout,
-            canvas_shape_size,
-            &response,
-        );
+        let interacted_node =
+            self.interacted_node(viewport_origin, poset_layout, canvas_shape_size, &response);
 
-        self.hovered_node = self.find_hovered_node(
-            viewport_origin,
-            poset_with_layout,
-            canvas_shape_size,
-            &response,
-        );
+        self.hovered_node =
+            self.find_hovered_node(viewport_origin, poset_layout, canvas_shape_size, &response);
 
-        self.paint_edges(&painter, poset_with_layout, viewport_origin);
+        self.paint_edges(&painter, poset, poset_layout, viewport_origin);
         self.paint_nodes(
             &painter,
-            poset_with_layout,
+            poset_layout,
             viewport_origin,
             canvas_shape_size,
             color_mode,
@@ -341,12 +331,12 @@ impl PosetRenderer {
     fn paint_nodes(
         &self,
         painter: &Painter,
-        positioned_poset: &WithLayout<Poset>,
+        layout: &PosetLayout,
         viewport_origin: ScreenPos,
         shape_size: f32,
         color_mode: &NodeColorMode<'_>,
     ) {
-        for (board_pos, canvas_pos) in positioned_poset.layout.node_positions.iter() {
+        for (board_pos, canvas_pos) in layout.node_positions.iter() {
             let screen_pos = canvas_to_screen(*canvas_pos, viewport_origin, self.zoom, self.pan);
             color_mode.paint_node(painter, screen_pos, board_pos, shape_size);
 
@@ -363,22 +353,15 @@ impl PosetRenderer {
     fn paint_edges(
         &self,
         painter: &Painter,
-        positioned_poset: &WithLayout<Poset>,
+        poset: &Poset,
+        layout: &PosetLayout,
         viewport_origin: ScreenPos,
     ) {
-        for (a, b) in positioned_poset.data.covers() {
-            let a_canvas_pos = positioned_poset
-                .layout
-                .node_positions
-                .get(a)
-                .expect("node should be valid");
+        for (a, b) in poset.covers() {
+            let a_canvas_pos = layout.node_positions.get(a).expect("node should be valid");
             let a_screen_pos =
                 canvas_to_screen(*a_canvas_pos, viewport_origin, self.zoom, self.pan);
-            let b_canvas_pos = positioned_poset
-                .layout
-                .node_positions
-                .get(b)
-                .expect("node should be valid");
+            let b_canvas_pos = layout.node_positions.get(b).expect("node should be valid");
             let b_screen_pos =
                 canvas_to_screen(*b_canvas_pos, viewport_origin, self.zoom, self.pan);
 
@@ -391,7 +374,7 @@ impl PosetRenderer {
     pub fn find_hovered_node(
         &self,
         viewport_origin: ScreenPos,
-        positioned_poset: &WithLayout<Poset>,
+        layout: &PosetLayout,
         canvas_shape_size: f32,
         response: &Response,
     ) -> Option<BoardPosition> {
@@ -406,8 +389,7 @@ impl PosetRenderer {
         };
 
         match hover_pointer_canvas {
-            Some(pointer_canvas) => positioned_poset
-                .layout
+            Some(pointer_canvas) => layout
                 .node_positions
                 .iter()
                 .find(|(_, canvas_pos)| canvas_pos.distance(pointer_canvas) <= canvas_shape_size)
@@ -419,7 +401,7 @@ impl PosetRenderer {
     fn interacted_node(
         &self,
         viewport_origin: ScreenPos,
-        positioned_poset: &WithLayout<Poset>,
+        layout: &PosetLayout,
         canvas_shape_size: f32,
         response: &Response,
     ) -> Option<BoardPosition> {
@@ -434,8 +416,7 @@ impl PosetRenderer {
         };
 
         match interact_pointer_canvas {
-            Some(pointer_canvas) => positioned_poset
-                .layout
+            Some(pointer_canvas) => layout
                 .node_positions
                 .iter()
                 .find(|(_, canvas_pos)| canvas_pos.distance(pointer_canvas) <= canvas_shape_size)

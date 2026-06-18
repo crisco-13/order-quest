@@ -204,18 +204,13 @@ impl GameApp {
         match self.current_screen {
             Screen::MainMenu => todo!(),
             Screen::GameSelector => {
-                self.game_state = {
-                    if !self.game_selector_state.poset_with_layout.data.is_valid() {
-                        return Err(anyhow!("The poset is not valid"));
-                    }
-                    GameScreenState::try_from(self.game_selector_state.clone())?
-                };
+                self.game_state = GameScreenState::try_from(self.game_selector_state.clone())?;
                 self.current_screen = Screen::Game;
             }
             Screen::Game => {}
             Screen::Editor => {
                 self.game_state = {
-                    if !self.editor_state.poset_with_layout.data.is_valid() {
+                    if !self.editor_state.rules.data.board.poset.is_valid() {
                         return Err(anyhow!("The poset is not valid"));
                     }
                     GameScreenState::try_from(self.editor_state.clone())?

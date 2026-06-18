@@ -2,6 +2,11 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::{
+    board_renderer::{Poset, WithLayout},
+    game_screen::{BoardConfig, RulesConfig},
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ContentLevel {
     Poset,
@@ -138,6 +143,7 @@ impl FileType {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileName(String);
 
 impl TryFrom<String> for FileName {
@@ -164,11 +170,89 @@ impl std::fmt::Display for FileName {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Description(String);
+
+impl TryFrom<String> for Description {
+    type Error = anyhow::Error;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        // Normalize whitespace at ends
+        let trimmed = value.trim();
+
+        if trimmed.is_empty() {
+            anyhow::bail!("description cannot be empty");
+        }
+
+        const MAX_LEN: usize = 1000;
+        if trimmed.chars().count() > MAX_LEN {
+            anyhow::bail!("description too long (max {} characters)", MAX_LEN);
+        }
+
+        if trimmed.chars().any(|c| c == '\0') {
+            anyhow::bail!("description contains invalid characters");
+        }
+
+        Ok(Self(trimmed.to_owned()))
+    }
+}
+
+impl std::fmt::Display for Description {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Tag(String);
+
+impl TryFrom<String> for Tag {
+    type Error = anyhow::Error;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let trimmed = value.trim();
+
+        if trimmed.is_empty() {
+            anyhow::bail!("tag cannot be empty");
+        }
+
+        const MAX_TAG_LEN: usize = 64;
+        if trimmed.chars().count() > MAX_TAG_LEN {
+            anyhow::bail!("tag too long (max {} characters)", MAX_TAG_LEN);
+        }
+
+        if trimmed.chars().any(|c| c.is_whitespace()) {
+            anyhow::bail!("tag cannot contain whitespace");
+        }
+
+        if trimmed == "." || trimmed == ".." {
+            anyhow::bail!("invalid tag");
+        }
+
+        if trimmed
+            .chars()
+            .any(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.'))
+        {
+            anyhow::bail!("tag contains invalid characters; allowed: A-Z a-z 0-9 - _ .");
+        }
+
+        let normalized = trimmed.to_ascii_lowercase();
+
+        Ok(Self(normalized))
+    }
+}
+
+impl std::fmt::Display for Tag {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Metadata {
-    pub name: String,
-    pub description: Option<String>,
-    pub tags: Vec<String>,
+    pub name: FileName,
+    pub description: Option<Description>,
+    pub tags: Vec<Tag>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -373,5 +457,109 @@ impl SaveLoadMenu {
         }
 
         request
+    }
+}
+
+impl WithLayout<RulesConfig> {
+    pub fn save_as(
+        &self,
+        file_type: FileType,
+        name: FileName,
+        description: Option<Description>,
+        tags: Vec<Tag>,
+    ) -> anyhow::Result<()> {
+        let metadata = Metadata {
+            name: name.clone(),
+            description,
+            tags,
+        };
+        match (file_type.level, file_type.positioned) {
+            (ContentLevel::Poset, true) => {
+                let file = SavedFile::<WithLayout<Poset>> {
+                    version: 1,
+                    metadata,
+                    data: WithLayout {
+                        data: self.data.board.poset.clone(),
+                        poset_layout: self.poset_layout.clone(),
+                    },
+                };
+                file_type.save_file(&name, &file)
+            }
+            (ContentLevel::Poset, false) => {
+                let file = SavedFile::<Poset> {
+                    version: 1,
+                    metadata,
+                    data: self.data.board.poset.clone(),
+                };
+                file_type.save_file(&name, &file)
+            }
+            (ContentLevel::Board, true) => {
+                let file = SavedFile::<WithLayout<BoardConfig>> {
+                    version: 1,
+                    metadata,
+                    data: WithLayout {
+                        data: self.data.board.clone(),
+                        poset_layout: self.poset_layout.clone(),
+                    },
+                };
+                file_type.save_file(&name, &file)
+            }
+            (ContentLevel::Board, false) => {
+                let file = SavedFile::<BoardConfig> {
+                    version: 1,
+                    metadata,
+                    data: self.data.board.clone(),
+                };
+                file_type.save_file(&name, &file)
+            }
+            (ContentLevel::Rules, true) => {
+                let file = SavedFile::<WithLayout<RulesConfig>> {
+                    version: 1,
+                    metadata,
+                    data: self.clone(),
+                };
+                file_type.save_file(&name, &file)
+            }
+            (ContentLevel::Rules, false) => {
+                let file = SavedFile::<RulesConfig> {
+                    version: 1,
+                    metadata,
+                    data: self.data.clone(),
+                };
+                file_type.save_file(&name, &file)
+            }
+        }
+    }
+
+    pub fn load_as(&mut self, file_type: FileType, name: &FileName) -> anyhow::Result<()> {
+        match (file_type.level, file_type.positioned) {
+            (ContentLevel::Poset, true) => {
+                let file: SavedFile<WithLayout<Poset>> = file_type.load_file(name)?;
+                self.data.board.poset = file.data.data;
+                self.poset_layout = file.data.poset_layout;
+            }
+            (ContentLevel::Poset, false) => {
+                let file: SavedFile<Poset> = file_type.load_file(name)?;
+                self.data.board.poset = file.data;
+            }
+            (ContentLevel::Board, true) => {
+                let file: SavedFile<WithLayout<BoardConfig>> = file_type.load_file(name)?;
+                self.data.board = file.data.data;
+                self.poset_layout = file.data.poset_layout;
+            }
+            (ContentLevel::Board, false) => {
+                let file: SavedFile<BoardConfig> = file_type.load_file(name)?;
+                self.data.board = file.data;
+            }
+            (ContentLevel::Rules, true) => {
+                let file: SavedFile<WithLayout<RulesConfig>> = file_type.load_file(name)?;
+                *self = file.data;
+            }
+            (ContentLevel::Rules, false) => {
+                let file: SavedFile<RulesConfig> = file_type.load_file(name)?;
+                self.data = file.data;
+            }
+        }
+        Ok(())
     }
 }
