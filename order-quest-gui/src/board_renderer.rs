@@ -151,10 +151,6 @@ impl WithLayout<RulesConfig> {
         self.data.board.poset.add_cover_checked(a, b)?;
         Ok(())
     }
-
-    pub fn with_default_layout(poset: Poset) -> Self {
-        todo!()
-    }
 }
 
 #[derive(Debug, Clone, Copy)]

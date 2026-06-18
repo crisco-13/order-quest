@@ -3,7 +3,7 @@ use egui::{Layout, RichText};
 
 use crate::{
     editor_screen::EditorState, game_screen::GameScreenState,
-    game_selector_screen::GameSelectorState, storage::persistence::AppState,
+    game_selector_screen::GameSelectorState, players::AiState, storage::persistence::AppState,
 };
 
 pub enum Screen {
@@ -233,6 +233,7 @@ impl GameApp {
                 let game = &mut self.game_state.active_game;
 
                 if ui.button("Restart Game").clicked() {
+                    self.game_state.ai_state = Some(AiState::Idle);
                     game.reset();
                 }
 

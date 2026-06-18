@@ -3,6 +3,7 @@ mod board_renderer;
 mod editor_screen;
 mod game_screen;
 mod game_selector_screen;
+mod players;
 mod storage;
 
 use anyhow::anyhow;

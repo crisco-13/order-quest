@@ -9,7 +9,7 @@ use poset_game::{
     },
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::mpsc};
 
 use crate::{
     board_renderer::{
@@ -18,11 +18,22 @@ use crate::{
     },
     editor_screen::EditorState,
     game_selector_screen::GameSelectorState,
+    players::{AgentType, AiState, PlayerController},
 };
 
-#[derive(Debug, Default, Clone)]
+#[derive(Default)]
+pub struct ControllerSelection {
+    pub first_controller_label: String,
+    pub second_controller_label: String,
+    pub controllers_set: bool,
+}
+
+#[derive(Default)]
 pub struct GameScreenState {
     pub active_game: ActiveGame,
+    pub controller_selection: ControllerSelection,
+    pub controllers: HashMap<Player, PlayerController>,
+    pub ai_state: Option<AiState>,
     pub poset_layout: PosetLayout,
     pub renderer: PosetRenderer,
     pub last_error: Option<String>,
@@ -30,13 +41,93 @@ pub struct GameScreenState {
 
 impl GameScreenState {
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        if !self.controller_selection.controllers_set {
+            egui::Modal::new("controller".into()).show(ui.ctx(), |ui| {
+                let [first_player, second_player] = *self.active_game.players();
+
+                egui::ComboBox::from_label("First Player")
+                    .selected_text(self.controller_selection.first_controller_label.as_str())
+                    .show_ui(ui, |ui| {
+                        if ui.button("Human").clicked() {
+                            self.controllers
+                                .insert(first_player, PlayerController::Human);
+                            self.controller_selection.first_controller_label = "Human".to_string();
+                        };
+                        ui.menu_button("AiAgent", |ui| {
+                            if ui.button("Random").clicked() {
+                                let agent = AgentType::new_random(&self.active_game);
+                                self.controllers
+                                    .insert(first_player, PlayerController::Agent(Some(agent)));
+                                self.controller_selection.first_controller_label =
+                                    "RandomAgent".to_string();
+                            }
+                        })
+                    });
+
+                egui::ComboBox::from_label("Second Player")
+                    .selected_text(self.controller_selection.second_controller_label.as_str())
+                    .show_ui(ui, |ui| {
+                        if ui.button("Human").clicked() {
+                            self.controllers
+                                .insert(second_player, PlayerController::Human);
+                            self.controller_selection.second_controller_label = "Human".to_string();
+                        };
+                        ui.menu_button("AiAgent", |ui| {
+                            if ui.button("Random").clicked() {
+                                let agent = AgentType::new_random(&self.active_game);
+                                self.controllers
+                                    .insert(second_player, PlayerController::Agent(Some(agent)));
+                                self.controller_selection.second_controller_label =
+                                    "RandomAgent".to_string();
+                            }
+                        })
+                    });
+
+                if ui.button("Set controllers").clicked()
+                    && self.controllers.contains_key(&first_player)
+                    && self.controllers.contains_key(&second_player)
+                {
+                    self.ai_state = Some(AiState::Idle);
+                    self.controller_selection.controllers_set = true;
+                }
+            });
+        }
+
+        match self.active_game.current_player() {
+            Some(player) => {
+                if let Some(PlayerController::Agent(agent_opt)) = self.controllers.get_mut(&player)
+                    && matches!(self.ai_state, Some(AiState::Idle))
+                {
+                    if let Some(mut agent) = agent_opt.take() {
+                        let (tx, rx) = mpsc::channel();
+
+                        let game = self.active_game.snapshot();
+                        std::thread::spawn(move || {
+                            let pos = agent
+                                .select_move(&game)
+                                .expect("agent type and game evaluator should match");
+                            let _ = tx.send((pos, agent));
+                        });
+
+                        self.ai_state = Some(AiState::Thinking(rx));
+                    }
+                }
+            }
+
+            None => self.ai_state = None,
+        }
+
         let active_game = &self.active_game;
         let evaluator_overlay = match active_game {
             ActiveGame::ExplicitSets(game) => EvaluatorOverlay::ExplicitSets {
                 winning_sets: &game.evaluator().as_vec(),
                 highlight_mode: crate::board_renderer::ExplicitSetsHighlight::HoveredNode,
             },
-            ActiveGame::FixedConnection(game) => todo!(),
+            ActiveGame::FixedConnection(game) => EvaluatorOverlay::FixedConnection {
+                terminal_nodes: game.evaluator().terminal_nodes(),
+                neighbor_edges: &game.evaluator().neighbor_edges(),
+                show_neighbor_edges: true,
+            },
         };
 
         let node_color_mode = active_game.new_node_color_mode(self.renderer.hovered_node);
@@ -49,12 +140,51 @@ impl GameScreenState {
             &node_color_mode,
         );
 
-        let active_game = &mut self.active_game;
+        match &self.ai_state {
+            Some(AiState::Thinking(rx)) => match rx.try_recv() {
+                Ok((chosen_pos, returned_agent)) => {
+                    let _ = self
+                        .active_game
+                        .apply_move(self.active_game.current_player().unwrap(), chosen_pos);
 
-        if let Some(node_clicked) = interaction.clicked_node {
-            if let Some(current_player) = active_game.current_player() {
-                if let Err(e) = active_game.apply_move(current_player, node_clicked) {
-                    self.last_error = Some(e.to_string());
+                    for player in self.active_game.players() {
+                        if let Some(PlayerController::Agent(slot)) =
+                            self.controllers.get_mut(player)
+                        {
+                            if slot.is_none() {
+                                *slot = Some(returned_agent);
+                                break;
+                            }
+                        }
+                    }
+
+                    self.ai_state = Some(AiState::Idle);
+                    ui.request_repaint();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    egui::CentralPanel::default().show_inside(ui, |ui| {
+                        ui.spinner();
+                        ui.label("AI is thinking...");
+                    });
+
+                    egui::Window::new("AI Status").show(ui.ctx(), |ui| {
+                        ui.spinner();
+                        ui.label("AI is thinking...");
+                    });
+                    ui.request_repaint();
+                    return;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.ai_state = Some(AiState::Idle);
+                }
+            },
+            _ => {
+                if let Some(node_clicked) = interaction.clicked_node {
+                    if let Some(current_player) = active_game.current_player() {
+                        if let Err(e) = self.active_game.apply_move(current_player, node_clicked) {
+                            self.last_error = Some(e.to_string());
+                        }
+                    }
                 }
             }
         }
@@ -71,7 +201,7 @@ impl TryFrom<EditorState> for GameScreenState {
             active_game,
             poset_layout: editor.rules.poset_layout,
             renderer: editor.renderer,
-            last_error: None,
+            ..Default::default()
         })
     }
 }
@@ -109,8 +239,7 @@ impl TryFrom<GameSelectorState> for GameScreenState {
         Ok(GameScreenState {
             active_game,
             poset_layout: board_config.poset_layout,
-            renderer: PosetRenderer::default(),
-            last_error: None,
+            ..Default::default()
         })
     }
 }
@@ -150,10 +279,21 @@ impl ActiveGame {
         )?))
     }
 
+    pub fn snapshot(&self) -> Self {
+        self.clone()
+    }
+
     pub fn poset(&self) -> &Poset {
         match self {
             ActiveGame::ExplicitSets(game) => game.board().poset(),
             ActiveGame::FixedConnection(game) => game.board().poset(),
+        }
+    }
+
+    pub fn players(&self) -> &[Player; 2] {
+        match self {
+            ActiveGame::ExplicitSets(game) => game.players(),
+            ActiveGame::FixedConnection(game) => game.players(),
         }
     }
 
@@ -205,6 +345,15 @@ impl ActiveGame {
         NodeColorMode::new(hovered_node, selected, claimed, source_node, winning_set)
     }
 }
+
+// impl<P: PatternEvaluator> for ActiveGame {
+//     pub fn inner_game(&self) -> &Game<P> {
+//         match self {
+//             ActiveGame::ExplicitSets(game) => todo!(),
+//             ActiveGame::FixedConnection(game) => todo!(),
+//         }
+//     }
+// }
 
 impl Default for ActiveGame {
     fn default() -> Self {
