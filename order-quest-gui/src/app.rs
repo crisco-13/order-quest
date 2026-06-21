@@ -2,8 +2,12 @@ use anyhow::anyhow;
 use egui::{Layout, RichText};
 
 use crate::{
-    editor_screen::EditorState, game_screen::GameScreenState,
-    game_selector_screen::GameSelectorState, players::AiState, storage::persistence::AppState,
+    board_renderer::WithLayout,
+    editor_screen::EditorState,
+    game_screen::{GameScreenState, RulesConfig},
+    game_selector_screen::GameSelectorState,
+    players::AiState,
+    storage::persistence::AppState,
 };
 
 pub enum Screen {
@@ -202,9 +206,18 @@ impl GameApp {
 
     fn go_to_game_screen(&mut self) -> anyhow::Result<()> {
         match self.current_screen {
-            Screen::MainMenu => todo!(),
+            Screen::MainMenu => {
+                self.game_state = GameScreenState::try_from(self.app_state.clone())?;
+                self.current_screen = Screen::Game;
+            }
             Screen::GameSelector => {
-                self.game_state = GameScreenState::try_from(self.game_selector_state.clone())?;
+                let rules = WithLayout::<RulesConfig>::try_from(self.game_selector_state.clone())?;
+                let active_game = rules.data.try_into()?;
+
+                // rules.save_last_rules_played()?;
+                self.game_state.active_game = active_game;
+                self.game_state.poset_layout = rules.poset_layout;
+
                 self.current_screen = Screen::Game;
             }
             Screen::Game => {}

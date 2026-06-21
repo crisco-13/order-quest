@@ -51,6 +51,13 @@ impl FileType {
         Self { level, positioned }
     }
 
+    pub fn new_positioned(level: ContentLevel) -> Self {
+        Self {
+            level,
+            positioned: true,
+        }
+    }
+
     pub fn label(&self) -> String {
         if self.positioned {
             format!("{} with layout", self.level.label())
@@ -267,8 +274,17 @@ pub enum DialogRequest {
     Load { file_type: FileType, name: FileName },
 }
 
+impl DialogRequest {
+    pub fn name(&self) -> &FileName {
+        match self {
+            DialogRequest::Save { file_type: _, name } => name,
+            DialogRequest::Load { file_type: _, name } => name,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
-enum OpenDialog {
+pub enum OpenDialog {
     Save {
         file_type: FileType,
         name: String,
@@ -462,7 +478,7 @@ impl SaveLoadMenu {
 
 impl WithLayout<RulesConfig> {
     pub fn save_as(
-        &self,
+        self,
         file_type: FileType,
         name: FileName,
         description: Option<Description>,
@@ -479,8 +495,8 @@ impl WithLayout<RulesConfig> {
                     version: 1,
                     metadata,
                     data: WithLayout {
-                        data: self.data.board.poset.clone(),
-                        poset_layout: self.poset_layout.clone(),
+                        data: self.data.board.poset,
+                        poset_layout: self.poset_layout,
                     },
                 };
                 file_type.save_file(&name, &file)
@@ -489,7 +505,7 @@ impl WithLayout<RulesConfig> {
                 let file = SavedFile::<Poset> {
                     version: 1,
                     metadata,
-                    data: self.data.board.poset.clone(),
+                    data: self.data.board.poset,
                 };
                 file_type.save_file(&name, &file)
             }
@@ -498,8 +514,8 @@ impl WithLayout<RulesConfig> {
                     version: 1,
                     metadata,
                     data: WithLayout {
-                        data: self.data.board.clone(),
-                        poset_layout: self.poset_layout.clone(),
+                        data: self.data.board,
+                        poset_layout: self.poset_layout,
                     },
                 };
                 file_type.save_file(&name, &file)
@@ -508,7 +524,7 @@ impl WithLayout<RulesConfig> {
                 let file = SavedFile::<BoardConfig> {
                     version: 1,
                     metadata,
-                    data: self.data.board.clone(),
+                    data: self.data.board,
                 };
                 file_type.save_file(&name, &file)
             }
@@ -516,7 +532,7 @@ impl WithLayout<RulesConfig> {
                 let file = SavedFile::<WithLayout<RulesConfig>> {
                     version: 1,
                     metadata,
-                    data: self.clone(),
+                    data: self,
                 };
                 file_type.save_file(&name, &file)
             }
@@ -524,7 +540,7 @@ impl WithLayout<RulesConfig> {
                 let file = SavedFile::<RulesConfig> {
                     version: 1,
                     metadata,
-                    data: self.data.clone(),
+                    data: self.data,
                 };
                 file_type.save_file(&name, &file)
             }
@@ -561,5 +577,18 @@ impl WithLayout<RulesConfig> {
             }
         }
         Ok(())
+    }
+
+    pub fn save_last_rules_played(self) -> anyhow::Result<()> {
+        Self::save_as(
+            self,
+            FileType {
+                level: ContentLevel::Rules,
+                positioned: true,
+            },
+            FileName::try_from("last-played".to_string())?,
+            None,
+            vec![],
+        )
     }
 }

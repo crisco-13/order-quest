@@ -13,7 +13,7 @@ use poset_game::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::game_screen::RulesConfig;
+use crate::{game_screen::RulesConfig, storage::contents::FileName};
 
 const BASE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 128, 128, 60);
 const NODE_INDEX_COLOR: Color32 = Color32::WHITE;
@@ -150,6 +150,11 @@ impl WithLayout<RulesConfig> {
     pub fn add_edge(&mut self, a: BoardPosition, b: BoardPosition) -> anyhow::Result<()> {
         self.data.board.poset.add_cover_checked(a, b)?;
         Ok(())
+    }
+
+    pub fn load_from_filename(filename: &FileName) -> anyhow::Result<Self> {
+        crate::storage::contents::FileType::new(crate::storage::contents::ContentLevel::Rules, true)
+            .load_file(filename)
     }
 }
 

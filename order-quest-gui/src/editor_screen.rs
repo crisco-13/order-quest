@@ -291,7 +291,7 @@ impl EditorState {
     fn handle_dialog_request(&mut self, request: DialogRequest) -> anyhow::Result<()> {
         match request {
             DialogRequest::Save { file_type, name } => {
-                self.rules.save_as(file_type, name, None, vec![])
+                self.rules.clone().save_as(file_type, name, None, vec![])
             }
             DialogRequest::Load { file_type, name } => self.rules.load_as(file_type, &name),
         }

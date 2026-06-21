@@ -19,6 +19,7 @@ use crate::{
     editor_screen::EditorState,
     game_selector_screen::GameSelectorState,
     players::{AgentType, AiState, PlayerController},
+    storage::{self, contents::FileType, persistence::AppState},
 };
 
 #[derive(Default)]
@@ -191,6 +192,48 @@ impl GameScreenState {
     }
 }
 
+impl TryFrom<WithLayout<RulesConfig>> for GameScreenState {
+    type Error = GameError;
+
+    fn try_from(rules: WithLayout<RulesConfig>) -> Result<Self, Self::Error> {
+        let active_game = ActiveGame::try_from(rules.data)?;
+
+        Ok(Self {
+            active_game,
+            poset_layout: rules.poset_layout,
+            ..Default::default()
+        })
+    }
+}
+
+impl TryFrom<AppState> for GameScreenState {
+    type Error = anyhow::Error;
+
+    fn try_from(app: AppState) -> Result<Self, Self::Error> {
+        let rules: WithLayout<RulesConfig> = if let Some(filename) = app.last_rules_name {
+            WithLayout::<RulesConfig>::load_from_filename(&filename)?
+        } else {
+            let board = app.last_board_generator.generate();
+            WithLayout {
+                data: RulesConfig {
+                    board: board.data,
+                    first_player_role: app.last_player_roles[0],
+                    second_player_role: app.last_player_roles[1],
+                },
+                poset_layout: board.poset_layout,
+            }
+        };
+
+        let active_game = rules.data.try_into()?;
+
+        Ok(GameScreenState {
+            active_game,
+            poset_layout: rules.poset_layout,
+            ..Default::default()
+        })
+    }
+}
+
 impl TryFrom<EditorState> for GameScreenState {
     type Error = GameError;
 
@@ -201,44 +244,6 @@ impl TryFrom<EditorState> for GameScreenState {
             active_game,
             poset_layout: editor.rules.poset_layout,
             renderer: editor.renderer,
-            ..Default::default()
-        })
-    }
-}
-
-impl TryFrom<GameSelectorState> for GameScreenState {
-    type Error = anyhow::Error;
-
-    fn try_from(selector: GameSelectorState) -> Result<Self, Self::Error> {
-        let board_config = if let Some(board) = selector.board {
-            board
-        } else if let Some(board_gen) = selector.board_generator {
-            board_gen.generate()
-        } else if let Some(poset) = selector.poset
-            && let Some(evaluator_config) = selector.evaluator
-        {
-            WithLayout::<BoardConfig> {
-                data: BoardConfig {
-                    poset: poset.data,
-                    evaluator_config,
-                },
-                poset_layout: poset.poset_layout,
-            }
-        } else {
-            anyhow::bail!("failed to start a game because there is no way to create a board")
-        };
-
-        let rules = RulesConfig {
-            board: board_config.data,
-            first_player_role: selector.first_player_role,
-            second_player_role: selector.second_player_role,
-        };
-
-        let active_game = rules.try_into()?;
-
-        Ok(GameScreenState {
-            active_game,
-            poset_layout: board_config.poset_layout,
             ..Default::default()
         })
     }
