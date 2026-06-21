@@ -1,7 +1,7 @@
 use poset_game::{
     game::{
         Game, GameError, GameResult,
-        rules::{Player, PlayerRole},
+        rules::{Player, PlayerId, PlayerRole},
     },
     pattern::{
         explicit_sets::{ExplicitSets, WinningSet},
@@ -17,23 +17,18 @@ use crate::{
         PosetRenderer, WithLayout,
     },
     editor_screen::EditorState,
-    game_selector_screen::GameSelectorState,
-    players::{AgentType, AiState, PlayerController},
-    storage::{self, contents::FileType, persistence::AppState},
+    players::{
+        AgentType, AiConfig, AiState, ControllerSelectionState, HeuristicConfig, PlayerController,
+        PlayerControllerConfig,
+    },
+    storage::persistence::AppState,
 };
-
-#[derive(Default)]
-pub struct ControllerSelection {
-    pub first_controller_label: String,
-    pub second_controller_label: String,
-    pub controllers_set: bool,
-}
 
 #[derive(Default)]
 pub struct GameScreenState {
     pub active_game: ActiveGame,
-    pub controller_selection: ControllerSelection,
-    pub controllers: HashMap<Player, PlayerController>,
+    pub controller_selection: ControllerSelectionState,
+    pub controllers: HashMap<PlayerId, PlayerController>,
     pub ai_state: Option<AiState>,
     pub poset_layout: PosetLayout,
     pub renderer: PosetRenderer,
@@ -42,59 +37,29 @@ pub struct GameScreenState {
 
 impl GameScreenState {
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        if !self.controller_selection.controllers_set {
+        if !self.controller_selection.is_complete {
             egui::Modal::new("controller".into()).show(ui.ctx(), |ui| {
-                let [first_player, second_player] = *self.active_game.players();
-
-                egui::ComboBox::from_label("First Player")
-                    .selected_text(self.controller_selection.first_controller_label.as_str())
-                    .show_ui(ui, |ui| {
-                        if ui.button("Human").clicked() {
-                            self.controllers
-                                .insert(first_player, PlayerController::Human);
-                            self.controller_selection.first_controller_label = "Human".to_string();
-                        };
-                        ui.menu_button("AiAgent", |ui| {
-                            if ui.button("Random").clicked() {
-                                let agent = AgentType::new_random(&self.active_game);
-                                self.controllers
-                                    .insert(first_player, PlayerController::Agent(Some(agent)));
-                                self.controller_selection.first_controller_label =
-                                    "RandomAgent".to_string();
-                            }
-                        })
-                    });
-
-                egui::ComboBox::from_label("Second Player")
-                    .selected_text(self.controller_selection.second_controller_label.as_str())
-                    .show_ui(ui, |ui| {
-                        if ui.button("Human").clicked() {
-                            self.controllers
-                                .insert(second_player, PlayerController::Human);
-                            self.controller_selection.second_controller_label = "Human".to_string();
-                        };
-                        ui.menu_button("AiAgent", |ui| {
-                            if ui.button("Random").clicked() {
-                                let agent = AgentType::new_random(&self.active_game);
-                                self.controllers
-                                    .insert(second_player, PlayerController::Agent(Some(agent)));
-                                self.controller_selection.second_controller_label =
-                                    "RandomAgent".to_string();
-                            }
-                        })
-                    });
-
-                if ui.button("Set controllers").clicked()
-                    && self.controllers.contains_key(&first_player)
-                    && self.controllers.contains_key(&second_player)
+                let [first_player, second_player] = self.active_game.player_ids();
+                ui.label("First Player:");
+                self.show_player_config_ui(ui, first_player);
+                ui.separator();
+                ui.label("Second Player:");
+                self.show_player_config_ui(ui, second_player);
+                if ui
+                    .add_enabled(
+                        self.controller_selection.are_both_selected(),
+                        egui::Button::new("Set controllers"),
+                    )
+                    .clicked()
                 {
+                    self.controller_selection.is_complete = true;
+                    self.apply_controller_configs();
                     self.ai_state = Some(AiState::Idle);
-                    self.controller_selection.controllers_set = true;
                 }
             });
         }
 
-        match self.active_game.current_player() {
+        match self.active_game.current_player_id() {
             Some(player) => {
                 if let Some(PlayerController::Agent(agent_opt)) = self.controllers.get_mut(&player)
                     && matches!(self.ai_state, Some(AiState::Idle))
@@ -148,9 +113,9 @@ impl GameScreenState {
                         .active_game
                         .apply_move(self.active_game.current_player().unwrap(), chosen_pos);
 
-                    for player in self.active_game.players() {
+                    for player in self.active_game.player_ids() {
                         if let Some(PlayerController::Agent(slot)) =
-                            self.controllers.get_mut(player)
+                            self.controllers.get_mut(&player)
                         {
                             if slot.is_none() {
                                 *slot = Some(returned_agent);
@@ -189,6 +154,165 @@ impl GameScreenState {
                 }
             }
         }
+    }
+
+    fn show_player_config_ui(&mut self, ui: &mut egui::Ui, player_id: PlayerId) {
+        let is_expl_sets = matches!(self.active_game, ActiveGame::ExplicitSets(_));
+        ui.horizontal(|ui| {
+            let player_config = if player_id.is_first() {
+                &mut self.controller_selection.first_player_config
+            } else if player_id.is_second() {
+                &mut self.controller_selection.second_player_config
+            } else {
+                unreachable!()
+            };
+            if ui
+                .selectable_value(player_config, Some(PlayerControllerConfig::Human), "Human")
+                .clicked()
+            {
+                self.controller_selection.editing_player = None;
+            }
+            if ui
+                .selectable_value(
+                    player_config,
+                    Some(PlayerControllerConfig::Random),
+                    "Random",
+                )
+                .clicked()
+            {
+                self.controller_selection.editing_player = None;
+            };
+            if ui
+                .selectable_value(
+                    player_config,
+                    if matches!(player_config, Some(PlayerControllerConfig::Minimax(_))) {
+                        player_config.clone()
+                    } else {
+                        Some(PlayerControllerConfig::Minimax(AiConfig::default()))
+                    },
+                    "Minimax",
+                )
+                .clicked()
+                && is_expl_sets
+            {
+                self.controller_selection.editing_player = Some(player_id);
+            }
+        });
+        if self.controller_selection.editing_player == Some(player_id) {
+            self.show_minimax_config_ui(ui, player_id);
+        }
+    }
+    fn show_minimax_config_ui(&mut self, ui: &mut egui::Ui, player_id: PlayerId) {
+        let ActiveGame::ExplicitSets(game) = &self.active_game else {
+            return;
+        };
+        ui.group(|ui| {
+            ui.label("Minimax Configuration");
+            let player_config = if player_id.is_first() {
+                &mut self.controller_selection.first_player_config
+            } else if player_id.is_second() {
+                &mut self.controller_selection.second_player_config
+            } else {
+                unreachable!()
+            };
+            let Some(PlayerControllerConfig::Minimax(ai_config)) = player_config else {
+                return;
+            };
+            ui.horizontal(|ui| {
+                ui.label("Search Depth:");
+                ui.add(egui::DragValue::new(&mut ai_config.depth).range(1..=10));
+            });
+            ui.group(|ui| {
+                ui.label("Heuristic:");
+                ui.selectable_value(
+                    &mut ai_config.heuristic,
+                    HeuristicConfig::Attacker,
+                    "Attacker",
+                );
+                ui.selectable_value(
+                    &mut ai_config.heuristic,
+                    HeuristicConfig::Defender,
+                    "Defender",
+                );
+                ui.selectable_value(
+                    &mut ai_config.heuristic,
+                    HeuristicConfig::Balanced,
+                    "Balanced",
+                );
+                ui.selectable_value(
+                    &mut ai_config.heuristic,
+                    HeuristicConfig::Custom {
+                        closeness_to_sets_weight: 0,
+                        opp_closeness_to_sets_weight: 0,
+                        owned_intersections_weight: 0,
+                        opp_owned_intersections_weight: 0,
+                        empty_intersections_weight: 0,
+                        opp_empty_intersections_weight: 0,
+                        discarded_sets_weight: 0,
+                    },
+                    "Custom",
+                );
+                match &mut ai_config.heuristic {
+                    HeuristicConfig::Custom {
+                        closeness_to_sets_weight,
+                        opp_closeness_to_sets_weight,
+                        owned_intersections_weight,
+                        opp_owned_intersections_weight,
+                        empty_intersections_weight,
+                        opp_empty_intersections_weight,
+                        discarded_sets_weight,
+                    } => {
+                        ui.label("Closeness to sets weight");
+                        ui.add(egui::DragValue::new(closeness_to_sets_weight).range(0..=100));
+                        ui.label("Opp. closeness to sets");
+                        ui.add(egui::DragValue::new(opp_closeness_to_sets_weight).range(0..=100));
+                        ui.label("Owned intersections");
+                        ui.add(egui::DragValue::new(owned_intersections_weight).range(0..=100));
+                        ui.label("Opp. owned intersections");
+                        ui.add(egui::DragValue::new(opp_owned_intersections_weight).range(0..=100));
+                        ui.label("Empty intersections");
+                        ui.add(egui::DragValue::new(empty_intersections_weight).range(0..=100));
+                        ui.label("Opp empty intersections");
+                        ui.add(egui::DragValue::new(opp_empty_intersections_weight).range(0..=100));
+                        ui.label("Discarded sets");
+                        ui.add(egui::DragValue::new(discarded_sets_weight).range(0..=100));
+                    }
+                    _ => {}
+                };
+                if ui.button("Done").clicked() {
+                    self.controller_selection.editing_player = None;
+                }
+            });
+        });
+    }
+
+    fn apply_controller_configs(&mut self) {
+        let [first_player, second_player] = self.active_game.player_ids();
+        if let Some(config) = &self.controller_selection.first_player_config {
+            self.apply_single_config(first_player, config.clone());
+        }
+        if let Some(config) = &self.controller_selection.second_player_config {
+            self.apply_single_config(second_player, config.clone());
+        }
+    }
+    fn apply_single_config(&mut self, player_id: PlayerId, config: PlayerControllerConfig) {
+        let controller = match config {
+            PlayerControllerConfig::Human => PlayerController::Human,
+            PlayerControllerConfig::Random => {
+                let agent = AgentType::new_random(&self.active_game);
+                PlayerController::Agent(Some(agent))
+            }
+            PlayerControllerConfig::Minimax(ai_config) => {
+                match ai_config.create_minimax_agent(&self.active_game) {
+                    Ok(agent) => PlayerController::Agent(Some(agent)),
+                    Err(e) => {
+                        self.last_error = Some(e.to_string());
+                        return;
+                    }
+                }
+            }
+        };
+        self.controllers.insert(player_id, controller);
     }
 }
 
@@ -302,10 +426,31 @@ impl ActiveGame {
         }
     }
 
+    pub fn player_ids(&self) -> [PlayerId; 2] {
+        match self {
+            ActiveGame::ExplicitSets(game) => game.player_ids(),
+            ActiveGame::FixedConnection(game) => game.player_ids(),
+        }
+    }
+
     pub fn current_player(&self) -> Option<Player> {
         match self {
             ActiveGame::ExplicitSets(game) => game.current_player(),
             ActiveGame::FixedConnection(game) => game.current_player(),
+        }
+    }
+
+    pub fn current_player_id(&self) -> Option<PlayerId> {
+        match self {
+            ActiveGame::ExplicitSets(game) => game.current_player_id(),
+            ActiveGame::FixedConnection(game) => game.current_player_id(),
+        }
+    }
+
+    pub fn current_player_role(&self) -> Option<PlayerRole> {
+        match self {
+            ActiveGame::ExplicitSets(game) => game.current_player_role(),
+            ActiveGame::FixedConnection(game) => game.current_player_role(),
         }
     }
 
@@ -350,15 +495,6 @@ impl ActiveGame {
         NodeColorMode::new(hovered_node, selected, claimed, source_node, winning_set)
     }
 }
-
-// impl<P: PatternEvaluator> for ActiveGame {
-//     pub fn inner_game(&self) -> &Game<P> {
-//         match self {
-//             ActiveGame::ExplicitSets(game) => todo!(),
-//             ActiveGame::FixedConnection(game) => todo!(),
-//         }
-//     }
-// }
 
 impl Default for ActiveGame {
     fn default() -> Self {

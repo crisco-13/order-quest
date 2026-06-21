@@ -1,0 +1,190 @@
+use std::sync::mpsc::Receiver;
+
+use poset_game::{
+    agents::{
+        Agent, heuristics::explicit_sets::ExplicitSetsWeightedFeatures, minimax::MinimaxAgent,
+        random::RandomAgent,
+    },
+    game::rules::PlayerId,
+    pattern::{explicit_sets::ExplicitSets, fixed_connection::FixedConnection},
+};
+
+use crate::{board_renderer::BoardPosition, game_screen::ActiveGame};
+
+#[derive(Default, Debug)]
+pub enum PlayerController {
+    #[default]
+    Human,
+    Agent(Option<AgentType>),
+}
+
+pub enum AgentType {
+    ExplicitSets(Box<dyn Agent<ExplicitSets> + Send>),
+    FixedConnection(Box<dyn Agent<FixedConnection> + Send>),
+}
+
+impl std::fmt::Debug for AgentType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ExplicitSets(_) => f.debug_tuple("ExplicitSets Agent").finish(),
+            Self::FixedConnection(_) => f.debug_tuple("FixedConnection Agent").finish(),
+        }
+    }
+}
+
+impl AgentType {
+    pub fn select_move(&mut self, game: &ActiveGame) -> anyhow::Result<BoardPosition> {
+        match (self, game) {
+            (AgentType::ExplicitSets(agent), ActiveGame::ExplicitSets(game)) => {
+                Ok(agent.select_move(game))
+            }
+            (AgentType::FixedConnection(agent), ActiveGame::FixedConnection(game)) => {
+                Ok(agent.select_move(game))
+            }
+            _ => anyhow::bail!("agent type and game evaluator pattern are mismatched"),
+        }
+    }
+    pub fn new_random(game: &ActiveGame) -> Self {
+        match game {
+            ActiveGame::ExplicitSets(_) => AgentType::ExplicitSets(Box::new(RandomAgent)),
+            ActiveGame::FixedConnection(_) => AgentType::FixedConnection(Box::new(RandomAgent)),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub enum AiState {
+    #[default]
+    Idle,
+    Thinking(Receiver<(BoardPosition, AgentType)>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AiConfig {
+    pub heuristic: HeuristicConfig,
+    pub depth: usize,
+}
+
+impl AiConfig {
+    pub fn create_minimax_agent(&self, game: &ActiveGame) -> anyhow::Result<AgentType> {
+        match game {
+            ActiveGame::ExplicitSets(_) => match self.heuristic {
+                HeuristicConfig::Attacker => {
+                    Ok(AgentType::ExplicitSets(Box::new(MinimaxAgent::new(
+                        self.depth,
+                        ExplicitSetsWeightedFeatures {
+                            closeness_to_sets_weight: 100,
+                            opp_closeness_to_sets_weight: 10,
+                            owned_intersections_weight: 100,
+                            opp_owned_intersections_weight: 10,
+                            empty_intersections_weight: 100,
+                            opp_empty_intersections_weight: 10,
+                            discarded_sets_weight: 100,
+                        },
+                    ))))
+                }
+                HeuristicConfig::Defender => {
+                    Ok(AgentType::ExplicitSets(Box::new(MinimaxAgent::new(
+                        self.depth,
+                        ExplicitSetsWeightedFeatures {
+                            closeness_to_sets_weight: 10,
+                            opp_closeness_to_sets_weight: 100,
+                            owned_intersections_weight: 10,
+                            opp_owned_intersections_weight: 100,
+                            empty_intersections_weight: 10,
+                            opp_empty_intersections_weight: 100,
+                            discarded_sets_weight: 100,
+                        },
+                    ))))
+                }
+                HeuristicConfig::Balanced => {
+                    Ok(AgentType::ExplicitSets(Box::new(MinimaxAgent::new(
+                        self.depth,
+                        ExplicitSetsWeightedFeatures {
+                            closeness_to_sets_weight: 50,
+                            opp_closeness_to_sets_weight: 50,
+                            owned_intersections_weight: 50,
+                            opp_owned_intersections_weight: 50,
+                            empty_intersections_weight: 50,
+                            opp_empty_intersections_weight: 50,
+                            discarded_sets_weight: 50,
+                        },
+                    ))))
+                }
+                HeuristicConfig::Custom {
+                    closeness_to_sets_weight,
+                    opp_closeness_to_sets_weight,
+                    owned_intersections_weight,
+                    opp_owned_intersections_weight,
+                    empty_intersections_weight,
+                    opp_empty_intersections_weight,
+                    discarded_sets_weight,
+                } => Ok(AgentType::ExplicitSets(Box::new(MinimaxAgent::new(
+                    self.depth,
+                    ExplicitSetsWeightedFeatures {
+                        closeness_to_sets_weight,
+                        opp_closeness_to_sets_weight,
+                        owned_intersections_weight,
+                        opp_owned_intersections_weight,
+                        empty_intersections_weight,
+                        opp_empty_intersections_weight,
+                        discarded_sets_weight,
+                    },
+                )))),
+            },
+            ActiveGame::FixedConnection(_) => {
+                anyhow::bail!("Minimax not available for this game type")
+            }
+        }
+    }
+}
+
+impl Default for AiConfig {
+    fn default() -> Self {
+        Self {
+            heuristic: HeuristicConfig::default(),
+            depth: 4,
+        }
+    }
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub enum HeuristicConfig {
+    #[default]
+    Attacker,
+    Defender,
+    Balanced,
+    Custom {
+        closeness_to_sets_weight: i32,
+        opp_closeness_to_sets_weight: i32,
+        owned_intersections_weight: i32,
+        opp_owned_intersections_weight: i32,
+        empty_intersections_weight: i32,
+        opp_empty_intersections_weight: i32,
+        discarded_sets_weight: i32,
+    },
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub enum PlayerControllerConfig {
+    #[default]
+    Human,
+    Random,
+    Minimax(AiConfig),
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct ControllerSelectionState {
+    pub first_player_config: Option<PlayerControllerConfig>,
+    pub second_player_config: Option<PlayerControllerConfig>,
+    pub editing_player: Option<PlayerId>,
+    pub is_complete: bool,
+}
+
+impl ControllerSelectionState {
+    pub fn are_both_selected(&self) -> bool {
+        self.first_player_config.is_some()
+            && self.second_player_config.is_some()
+            && self.editing_player.is_none()
+    }
+}

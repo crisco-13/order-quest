@@ -90,7 +90,7 @@ impl GameApp {
                         .clicked()
                     {
                         {
-                            self.go_to_game_screen();
+                            let _ = self.go_to_game_screen();
                         }
                     };
 
@@ -182,9 +182,6 @@ impl GameApp {
 
             ui.horizontal(|ui| {
                 if ui.button("Start Game").clicked() {
-                    // Here you would initialize self.active_game and self.visual_board
-                    // based on the selected board/rules.
-                    // self.current_screen = Screen::Game;
                     if let Err(e) = self.go_to_game_screen() {
                         self.game_selector_state.last_error = Some(e.to_string());
                     }
@@ -214,7 +211,6 @@ impl GameApp {
                 let rules = WithLayout::<RulesConfig>::try_from(self.game_selector_state.clone())?;
                 let active_game = rules.data.try_into()?;
 
-                // rules.save_last_rules_played()?;
                 self.game_state.active_game = active_game;
                 self.game_state.poset_layout = rules.poset_layout;
 
@@ -238,18 +234,21 @@ impl GameApp {
         egui::Panel::top("game_screen_top_panel")
             .show_separator_line(true)
             .show_inside(ui, |ui| {
-                if ui.button("Main Menu").clicked() {
-                    self.current_screen = Screen::MainMenu;
-                }
-                ui.label("Game Screen");
-
                 let game = &mut self.game_state.active_game;
+                ui.horizontal(|ui| {
+                    if ui.button("Main Menu").clicked() {
+                        self.current_screen = Screen::MainMenu;
+                    }
 
-                if ui.button("Restart Game").clicked() {
-                    self.game_state.ai_state = Some(AiState::Idle);
-                    game.reset();
-                }
+                    if ui.button("Restart Game").clicked() {
+                        self.game_state.ai_state = Some(AiState::Idle);
+                        game.reset();
+                    }
 
+                    if ui.button("Change Controllers").clicked() {
+                        self.game_state.controller_selection.is_complete = false;
+                    }
+                });
                 if let Some(current_player) = game.current_player() {
                     ui.label(format!("Current turn: {current_player}"));
                 } else {

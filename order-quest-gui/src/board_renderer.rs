@@ -218,9 +218,9 @@ impl<'a> NodeColorMode<'a> {
             SELECTED_NODE_COLOR
         } else if self.claimed.is_some_and(|m| m.contains_key(pos)) {
             let player_id = self.claimed.unwrap().get(pos).unwrap().id();
-            if player_id == 1.into() {
+            if player_id.is_first() {
                 PLAYER_ONE_NODE_COLOR
-            } else if player_id == 2.into() {
+            } else if player_id.is_second() {
                 PLAYER_TWO_NODE_COLOR
             } else {
                 BASE_NODE_COLOR
