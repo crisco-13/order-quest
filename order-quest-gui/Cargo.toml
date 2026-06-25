@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0.102"
+auto_enums = "0.8.9"
 colourado = "0.2.0"
 directories = "6.0.0"
 eframe = "0.34.3"

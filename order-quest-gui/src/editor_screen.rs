@@ -1,22 +1,28 @@
 use std::collections::HashSet;
 
-use egui::Layout;
+use egui::{Layout, Vec2};
 use poset_game::{
     game::rules::{PlayerId, PlayerRole},
     pattern::{explicit_sets::WinningSet, fixed_connection::FixedConnectionConfig},
 };
 
 use crate::{
-    board_renderer::{BoardPosition, NodeColorMode, PosetRenderer, WithLayout},
+    board_renderer::{
+        BoardPosition, BoardRenderer, CanvasPos, NodeColorMode, PosetLayout, WithLayout,
+        canvas_position_available,
+    },
     game_screen::{EvaluatorConfig, RulesConfig},
-    storage::contents::{ContentLevel, DialogRequest, SaveLoadMenu},
+    storage::{
+        self,
+        contents::{ContentLevel, DialogRequest, SaveLoadMenu},
+    },
 };
 
 #[derive(Debug, Default, Clone)]
 pub struct EditorState {
     pub rules: WithLayout<RulesConfig>,
 
-    pub renderer: PosetRenderer,
+    pub renderer: BoardRenderer,
     pub current_level: EditorLevel,
     pub edit_mode: EditMode,
 
@@ -93,14 +99,20 @@ impl EditorState {
 
             if let Some(canvas_pos) = interaction.clicked_canvas {
                 match self.edit_mode {
-                    EditMode::PlaceNode => self.rules.add_node(canvas_pos),
+                    EditMode::PlaceNode => {
+                        if !canvas_position_available(canvas_pos, &self.rules.poset_layout) {
+                            self.rules.add_node(canvas_pos)
+                        }
+                    }
                     _ => (),
                 }
             }
 
             if let Some((board_pos, delta)) = interaction.dragged_node {
                 match self.edit_mode {
-                    EditMode::MoveNode => self.rules.move_node(&board_pos, delta),
+                    EditMode::MoveNode => {
+                        self.rules.move_node(&board_pos, delta, self.renderer.zoom)
+                    }
                     _ => (),
                 }
             }
@@ -128,20 +140,23 @@ impl EditorState {
     }
 
     fn show_poset_level_tools(&mut self, ui: &mut egui::Ui) {
-        if ui.button("Add node").clicked() {
-            self.edit_mode = EditMode::PlaceNode;
-        }
-        if ui.button("Move node").clicked() {
-            self.edit_mode = EditMode::MoveNode;
-        }
-        if ui.button("Add Edge").clicked() {
-            self.edit_mode = EditMode::AddEdge {
-                pending_source: None,
-            };
-        }
-        if ui.button("Delete").clicked() {
-            self.edit_mode = EditMode::Delete;
-        }
+        self.rules.poset_layout.show_poset_layout_config(ui);
+        ui.group(|ui| {
+            if ui.button("Add node").clicked() {
+                self.edit_mode = EditMode::PlaceNode;
+            }
+            if ui.button("Move node").clicked() {
+                self.edit_mode = EditMode::MoveNode;
+            }
+            if ui.button("Add Edge").clicked() {
+                self.edit_mode = EditMode::AddEdge {
+                    pending_source: None,
+                };
+            }
+            if ui.button("Delete").clicked() {
+                self.edit_mode = EditMode::Delete;
+            }
+        });
         if ui.button("Pattern Evaluator Config").clicked() {
             self.current_level = EditorLevel::Config;
         }
@@ -402,4 +417,62 @@ impl Default for EditMode {
     fn default() -> Self {
         Self::PlaceNode
     }
+}
+
+impl WithLayout<RulesConfig> {
+    pub fn add_node(&mut self, canvas_pos: CanvasPos) {
+        let mut board_positions: Vec<_> = self.poset_layout.board_positions().collect();
+        board_positions.sort_unstable_by_key(|pos| pos.index());
+        let board_pos = next_board_pos_from_indices(
+            self.poset_layout
+                .board_positions()
+                .map(|pos| pos.index())
+                .collect(),
+        );
+
+        self.poset_layout.set_canvas_pos(board_pos, canvas_pos);
+    }
+
+    pub fn move_node(&mut self, board_pos: &BoardPosition, screen_delta: Vec2, zoom: f32) {
+        if let Some(canvas_pos) = self.poset_layout.canvas_pos(board_pos) {
+            let canvas_delta = Vec2::new(screen_delta.x / zoom, screen_delta.y / zoom);
+            let new_canvas_pos =
+                CanvasPos::new(canvas_pos.x + canvas_delta.x, canvas_pos.y + canvas_delta.y);
+            self.poset_layout.set_canvas_pos(*board_pos, new_canvas_pos);
+        }
+    }
+
+    pub fn delete_node(&mut self, board_pos: &BoardPosition) {
+        self.data.board.poset.remove_element(board_pos);
+        self.poset_layout.remove_pos(board_pos);
+    }
+
+    pub fn add_edge(&mut self, a: BoardPosition, b: BoardPosition) -> anyhow::Result<()> {
+        self.data.board.poset.add_cover_checked(a, b)?;
+        Ok(())
+    }
+
+    pub fn load_from_filename(filename: &storage::contents::FileName) -> anyhow::Result<Self> {
+        crate::storage::contents::FileType::new(crate::storage::contents::ContentLevel::Rules, true)
+            .load_file(filename)
+    }
+}
+
+fn next_board_pos_from_indices(mut idx: Vec<usize>) -> BoardPosition {
+    idx.sort_unstable();
+
+    if idx.is_empty() || idx[0] != 0 {
+        return 0.into();
+    }
+    if idx.len() == 1 {
+        return 1.into();
+    }
+
+    for w in idx.windows(2) {
+        if w[0] + 1 != w[1] {
+            return (w[0] + 1).into();
+        }
+    }
+
+    (idx[idx.len() - 1] + 1).into()
 }

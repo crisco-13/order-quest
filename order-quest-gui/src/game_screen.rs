@@ -13,8 +13,8 @@ use std::{collections::HashMap, sync::mpsc};
 
 use crate::{
     board_renderer::{
-        BoardPosition, EvaluatorOverlay, ExplicitSetsHighlight, NodeColorMode, Poset, PosetLayout,
-        PosetRenderer, WithLayout,
+        BoardPosition, BoardRenderer, EvaluatorOverlay, ExplicitSetsHighlight, NodeColorMode,
+        Poset, PosetLayout, WithLayout,
     },
     editor_screen::EditorState,
     players::{
@@ -31,12 +31,20 @@ pub struct GameScreenState {
     pub controllers: HashMap<PlayerId, PlayerController>,
     pub ai_state: Option<AiState>,
     pub poset_layout: PosetLayout,
-    pub renderer: PosetRenderer,
+    pub renderer: BoardRenderer,
+    pub renderer_fit: bool,
     pub last_error: Option<String>,
 }
 
 impl GameScreenState {
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        if !self.renderer_fit {
+            let available_size = ui.available_size();
+            self.renderer
+                .fit_to_viewport(&self.poset_layout, available_size);
+            self.renderer_fit = true;
+        }
+
         if !self.controller_selection.is_complete {
             egui::Modal::new("controller".into()).show(ui.ctx(), |ui| {
                 let [first_player, second_player] = self.active_game.player_ids();

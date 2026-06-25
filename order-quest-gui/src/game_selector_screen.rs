@@ -187,7 +187,7 @@ impl BoardGenerator {
                         poset,
                         evaluator_config: EvaluatorConfig::ExplicitSets(winning_sets),
                     },
-                    poset_layout: PosetLayout::grid(*m, *n),
+                    poset_layout: PosetLayout::mnk_grid(*m, *n),
                 }
             }
         }
