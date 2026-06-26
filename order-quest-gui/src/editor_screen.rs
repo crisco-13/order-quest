@@ -62,18 +62,34 @@ impl EditorState {
 
             if let Some(node_clicked) = interaction.clicked_node {
                 match &mut self.edit_mode {
-                    EditMode::AddEdge { pending_source } => match pending_source {
+                    EditMode::AddCoverEdge { pending_source } => match pending_source {
                         Some(source) => {
-                            if let Err(e) = self.rules.add_edge(*source, node_clicked) {
+                            if let Err(e) = self.rules.add_cover(*source, node_clicked) {
                                 self.last_error = Some(e.to_string());
                             } else {
-                                self.edit_mode = EditMode::AddEdge {
+                                self.edit_mode = EditMode::AddCoverEdge {
                                     pending_source: None,
                                 }
                             }
                         }
                         None => {
-                            self.edit_mode = EditMode::AddEdge {
+                            self.edit_mode = EditMode::AddCoverEdge {
+                                pending_source: Some(node_clicked),
+                            }
+                        }
+                    },
+                    EditMode::AddNeighborEdge { pending_source } => match pending_source {
+                        Some(source) => {
+                            if let Err(e) = self.rules.add_neighbor_edge(*source, node_clicked) {
+                                self.last_error = Some(e.to_string());
+                            } else {
+                                self.edit_mode = EditMode::AddNeighborEdge {
+                                    pending_source: None,
+                                }
+                            }
+                        }
+                        None => {
+                            self.edit_mode = EditMode::AddNeighborEdge {
                                 pending_source: Some(node_clicked),
                             }
                         }
@@ -153,8 +169,8 @@ impl EditorState {
             if ui.button("Move node").clicked() {
                 self.edit_mode = EditMode::MoveNode { moving_node: None };
             }
-            if ui.button("Add Edge").clicked() {
-                self.edit_mode = EditMode::AddEdge {
+            if ui.button("Add cover").clicked() {
+                self.edit_mode = EditMode::AddCoverEdge {
                     pending_source: None,
                 };
             }
@@ -223,8 +239,8 @@ impl EditorState {
                 }
             }
             EvaluatorConfig::FixedConnection(_) => {
-                if ui.button("Neighbor edge").clicked() {
-                    self.edit_mode = EditMode::AddEdge {
+                if ui.button("Add neighbor edge").clicked() {
+                    self.edit_mode = EditMode::AddNeighborEdge {
                         pending_source: None,
                     }
                 }
@@ -433,7 +449,7 @@ pub enum EditMode {
     MoveNode {
         moving_node: Option<BoardPosition>,
     },
-    AddEdge {
+    AddCoverEdge {
         pending_source: Option<BoardPosition>,
     },
     Delete,
@@ -484,7 +500,7 @@ impl EditMode {
         };
         let claimed = None;
         let source_node = match self {
-            EditMode::AddEdge {
+            EditMode::AddCoverEdge {
                 pending_source: Some(source),
             } => Some(source),
             _ => None,
@@ -527,8 +543,20 @@ impl WithLayout<RulesConfig> {
         self.poset_layout.remove_pos(board_pos);
     }
 
-    pub fn add_edge(&mut self, a: BoardPosition, b: BoardPosition) -> anyhow::Result<()> {
+    pub fn add_cover(&mut self, a: BoardPosition, b: BoardPosition) -> anyhow::Result<()> {
         self.data.board.poset.add_cover_checked(a, b)?;
+        Ok(())
+    }
+
+    pub fn add_neighbor_edge(&mut self, a: BoardPosition, b: BoardPosition) -> anyhow::Result<()> {
+        match &mut self.data.board.evaluator_config {
+            EvaluatorConfig::ExplicitSets(_) => {
+                anyhow::bail!("can only add neighbor edges for fixed connection evaluators")
+            }
+            EvaluatorConfig::FixedConnection(fixed_connection_config) => {
+                fixed_connection_config.push_edge(a, b);
+            }
+        }
         Ok(())
     }
 
