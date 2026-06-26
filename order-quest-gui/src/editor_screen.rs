@@ -93,25 +93,30 @@ impl EditorState {
                             current_set.insert(node_clicked)
                         };
                     }
-                    _ => (),
-                }
-            }
-
-            if let Some(canvas_pos) = interaction.clicked_canvas {
-                match self.edit_mode {
-                    EditMode::PlaceNode => {
-                        if canvas_position_available(canvas_pos, &self.rules.poset_layout) {
-                            self.rules.add_node(canvas_pos)
+                    EditMode::MoveNode { moving_node } => {
+                        if moving_node.is_none() {
+                            *moving_node = Some(node_clicked);
+                            self.rules.delete_node(&node_clicked);
                         }
                     }
                     _ => (),
                 }
             }
 
-            if let Some((board_pos, delta)) = interaction.dragged_node {
-                match self.edit_mode {
-                    EditMode::MoveNode => {
-                        self.rules.move_node(&board_pos, delta, self.renderer.zoom)
+            if let Some(canvas_pos) = interaction.clicked_canvas {
+                match &mut self.edit_mode {
+                    EditMode::PlaceNode => {
+                        if canvas_position_available(canvas_pos, &self.rules.poset_layout) {
+                            self.rules.add_node(canvas_pos)
+                        }
+                    }
+                    EditMode::MoveNode { moving_node } => {
+                        if let Some(node) = moving_node {
+                            if canvas_position_available(canvas_pos, &self.rules.poset_layout) {
+                                self.rules.move_node(*node, canvas_pos);
+                                *moving_node = None;
+                            }
+                        }
                     }
                     _ => (),
                 }
@@ -146,7 +151,7 @@ impl EditorState {
                 self.edit_mode = EditMode::PlaceNode;
             }
             if ui.button("Move node").clicked() {
-                self.edit_mode = EditMode::MoveNode;
+                self.edit_mode = EditMode::MoveNode { moving_node: None };
             }
             if ui.button("Add Edge").clicked() {
                 self.edit_mode = EditMode::AddEdge {
@@ -425,7 +430,9 @@ impl Default for EditorLevel {
 pub enum EditMode {
     // Poset level
     PlaceNode,
-    MoveNode,
+    MoveNode {
+        moving_node: Option<BoardPosition>,
+    },
     AddEdge {
         pending_source: Option<BoardPosition>,
     },
@@ -511,13 +518,8 @@ impl WithLayout<RulesConfig> {
         self.poset_layout.set_canvas_pos(board_pos, canvas_pos);
     }
 
-    pub fn move_node(&mut self, board_pos: &BoardPosition, screen_delta: Vec2, zoom: f32) {
-        if let Some(canvas_pos) = self.poset_layout.canvas_pos(board_pos) {
-            let canvas_delta = Vec2::new(screen_delta.x / zoom, screen_delta.y / zoom);
-            let new_canvas_pos =
-                CanvasPos::new(canvas_pos.x + canvas_delta.x, canvas_pos.y + canvas_delta.y);
-            self.poset_layout.set_canvas_pos(*board_pos, new_canvas_pos);
-        }
+    pub fn move_node(&mut self, board_pos: BoardPosition, new_canvas_pos: CanvasPos) {
+        self.poset_layout.set_canvas_pos(board_pos, new_canvas_pos);
     }
 
     pub fn delete_node(&mut self, board_pos: &BoardPosition) {
