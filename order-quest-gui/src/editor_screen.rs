@@ -532,6 +532,7 @@ impl WithLayout<RulesConfig> {
         );
 
         self.poset_layout.set_canvas_pos(board_pos, canvas_pos);
+        self.data.board.poset.add_element(board_pos);
     }
 
     pub fn move_node(&mut self, board_pos: BoardPosition, new_canvas_pos: CanvasPos) {
