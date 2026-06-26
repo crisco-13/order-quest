@@ -216,7 +216,7 @@ impl PosetLayout {
         }
     }
 
-    pub fn default_hex_grid() -> Self {
+    pub fn default_hexagonal_grid() -> Self {
         Self::HexGrid {
             positions: HashMap::default(),
             spacing: 1.0,
@@ -477,6 +477,38 @@ impl PosetLayout {
             spacing: 1.0,
             orientation: SquareOrientation::FlatTop,
             node_shape: NodeShape::default_circle(),
+        }
+    }
+
+    pub fn hex_game_grid(n: usize) -> Self {
+        let n_positions = n * n;
+        let mut positions: HashMap<BoardPosition, [i32; 2]> = (0..n_positions)
+            .map(|i| {
+                let (q, r): (i32, i32) = ((i % n) as i32, (i / n) as i32);
+                (i.into(), [q, r])
+            })
+            .collect();
+
+        let left_terminal = n_positions.into();
+        let right_terminal = (n_positions + 1).into();
+        let top_terminal = (n_positions + 2).into();
+        let bottom_terminal = (n_positions + 3).into();
+
+        let left_term_coords = [-1, (n / 2) as i32];
+        let right_term_coords = [n as i32, (n / 2) as i32];
+        let top_term_coords = [(n / 2) as i32, -1];
+        let bottom_term_coords = [(n / 2) as i32, n as i32];
+
+        positions.insert(left_terminal, left_term_coords);
+        positions.insert(right_terminal, right_term_coords);
+        positions.insert(top_terminal, top_term_coords);
+        positions.insert(bottom_terminal, bottom_term_coords);
+
+        Self::HexGrid {
+            positions,
+            spacing: 1.0,
+            orientation: HexOrientation::PointyTop,
+            node_shape: NodeShape::default_hexagon(),
         }
     }
 }
@@ -1045,9 +1077,9 @@ impl BoardRenderer {
         painter: &Painter,
         layout: &PosetLayout,
         viewport_origin: ScreenPos,
-        edges: &[(BoardPosition, BoardPosition)],
+        edges: &[[BoardPosition; 2]],
     ) {
-        for (a, b) in edges {
+        for [a, b] in edges {
             let Some(a_canvas) = layout.canvas_pos(a) else {
                 continue;
             };
@@ -1246,7 +1278,7 @@ pub enum EvaluatorOverlay<'a> {
     },
     FixedConnection {
         terminal_nodes: &'a HashMap<PlayerId, HashSet<BoardPosition>>,
-        neighbor_edges: &'a [(BoardPosition, BoardPosition)],
+        neighbor_edges: &'a Vec<[BoardPosition; 2]>,
         show_neighbor_edges: bool,
     },
 }

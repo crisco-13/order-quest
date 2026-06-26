@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
-use poset_game::{examples::mnk, game::rules::PlayerRole};
+use poset_game::{
+    examples::{hex, mnk},
+    game::rules::PlayerRole,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -25,13 +28,21 @@ impl GameSelectorState {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Choose generator", |ui| {
             if ui.button("(m,n,k)-board").clicked() {
-                self.board_generator
-                    .get_or_insert(BoardGenerator::MnkStrong {
+                if !matches!(self.board_generator, Some(BoardGenerator::MnkStrong { .. }),) {
+                    let _ = self.board_generator.insert(BoardGenerator::MnkStrong {
                         m: 7,
                         n: 6,
                         k: 4,
                         gravity: true,
                     });
+                }
+            };
+            if ui.button("Hex board").clicked() {
+                if !matches!(self.board_generator, Some(BoardGenerator::Hex { .. })) {
+                    let _ = self
+                        .board_generator
+                        .insert(BoardGenerator::Hex { size: 11 });
+                }
             };
         });
 
@@ -54,7 +65,18 @@ impl GameSelectorState {
                 });
             }
 
-            Some(BoardGenerator::Hex { size }) => todo!(),
+            Some(BoardGenerator::Hex { size }) => {
+                ui.heading("Generate hex game");
+                ui.add(egui::DragValue::new(size).range(3..=25));
+                ui.horizontal(|ui| {
+                    if ui.button("Set").clicked() {
+                        self.modal_open = false;
+                    };
+                    if ui.button("Cancel").clicked() {
+                        self.modal_open = false;
+                    };
+                });
+            }
             None => {}
         }
 
@@ -178,7 +200,14 @@ impl BoardGenerator {
     pub fn generate(&self) -> WithLayout<BoardConfig> {
         match self {
             BoardGenerator::Hex { size } => {
-                todo!()
+                let (poset, fixed_conn_config) = hex::hex_board_config(*size);
+                WithLayout {
+                    data: BoardConfig {
+                        poset,
+                        evaluator_config: EvaluatorConfig::FixedConnection(fixed_conn_config),
+                    },
+                    poset_layout: PosetLayout::hex_game_grid(*size),
+                }
             }
             BoardGenerator::MnkStrong { m, n, k, gravity } => {
                 let (poset, winning_sets) = mnk::m_n_k_board_config(*m, *n, *k, *gravity);
