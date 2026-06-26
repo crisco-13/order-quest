@@ -8,10 +8,10 @@ use poset_game::{
 
 use crate::{
     board_renderer::{
-        BoardPosition, BoardRenderer, CanvasPos, NodeColorMode, PosetLayout, WithLayout,
-        canvas_position_available,
+        BoardPosition, BoardRenderer, CanvasPos, HexOrientation, NodeColorMode, NodeShape,
+        PosetLayout, SquareOrientation, WithLayout, canvas_position_available,
     },
-    game_screen::{EvaluatorConfig, RulesConfig},
+    game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
     storage::{
         self,
         contents::{ContentLevel, DialogRequest, SaveLoadMenu},
@@ -140,7 +140,7 @@ impl EditorState {
     }
 
     fn show_poset_level_tools(&mut self, ui: &mut egui::Ui) {
-        self.rules.poset_layout.show_poset_layout_config(ui);
+        self.show_poset_layout_config(ui);
         ui.group(|ui| {
             if ui.button("Add node").clicked() {
                 self.edit_mode = EditMode::PlaceNode;
@@ -292,6 +292,84 @@ impl EditorState {
         if ui.button("Config").clicked() {
             self.current_level = EditorLevel::Config;
         }
+    }
+
+    pub fn show_poset_layout_config(&mut self, ui: &mut egui::Ui) {
+        ui.group(|ui| {
+            let current_text = match self.rules.poset_layout {
+                PosetLayout::Free { .. } => "Freeform layout",
+                PosetLayout::SquareGrid { .. } => "Square grid",
+                PosetLayout::HexGrid { .. } => "Hexagonal grid",
+            };
+            egui::ComboBox::from_label("Layout type")
+                .selected_text(current_text)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_value(
+                            &mut self.rules.poset_layout,
+                            PosetLayout::default_free(),
+                            "Freeform layout",
+                        )
+                        .clicked()
+                    {
+                        self.rules.data.board = BoardConfig::default();
+                    };
+                    if ui
+                        .selectable_value(
+                            &mut self.rules.poset_layout,
+                            PosetLayout::default_square_grid(),
+                            "Square grid",
+                        )
+                        .clicked()
+                    {
+                        self.rules.data.board = BoardConfig::default();
+                    };
+                    if ui
+                        .selectable_value(
+                            &mut self.rules.poset_layout,
+                            PosetLayout::default_hexagonal_grid(),
+                            "Hexagonal grid",
+                        )
+                        .clicked()
+                    {
+                        self.rules.data.board = BoardConfig::default();
+                    };
+                });
+            match &mut self.rules.poset_layout {
+                PosetLayout::HexGrid {
+                    orientation,
+                    node_shape,
+                    ..
+                } => {
+                    ui.selectable_value(orientation, HexOrientation::PointyTop, "Pointy top");
+                    ui.selectable_value(orientation, HexOrientation::FlatTop, "Flat top");
+                    match node_shape {
+                        NodeShape::Hexagon {
+                            orientation: shape_orientation,
+                            ..
+                        } => *shape_orientation = orientation.clone(),
+                        _ => {}
+                    }
+                }
+                PosetLayout::SquareGrid {
+                    orientation,
+                    node_shape,
+                    ..
+                } => {
+                    ui.selectable_value(orientation, SquareOrientation::PointyTop, "Pointy top");
+                    ui.selectable_value(orientation, SquareOrientation::FlatTop, "Flat top");
+                    match node_shape {
+                        NodeShape::Square {
+                            orientation: shape_orientation,
+                            ..
+                        } => *shape_orientation = orientation.clone(),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+            self.rules.poset_layout.show_node_shape_selection(ui);
+        });
     }
 
     pub fn show_save_load(&mut self, ui: &mut egui::Ui) {
