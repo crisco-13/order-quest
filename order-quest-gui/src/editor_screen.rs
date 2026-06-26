@@ -100,7 +100,7 @@ impl EditorState {
             if let Some(canvas_pos) = interaction.clicked_canvas {
                 match self.edit_mode {
                     EditMode::PlaceNode => {
-                        if !canvas_position_available(canvas_pos, &self.rules.poset_layout) {
+                        if canvas_position_available(canvas_pos, &self.rules.poset_layout) {
                             self.rules.add_node(canvas_pos)
                         }
                     }

@@ -1233,15 +1233,15 @@ pub fn canvas_position_available(canvas_pos: CanvasPos, layout: &PosetLayout) ->
             node_shape,
         } => {
             if let Some(vertices) = node_shape.canvas_vertices(canvas_pos) {
-                positions.values().any(|&center| {
+                positions.values().all(|&center| {
                     vertices
                         .iter()
-                        .any(|&v| node_shape.shape_contains_canvas_point(v, center))
+                        .all(|&v| !node_shape.shape_contains_canvas_point(v, center))
                 })
             } else {
                 positions
                     .values()
-                    .any(|cpos| cpos.distance(canvas_pos) <= node_shape.size() * 2.0)
+                    .all(|cpos| cpos.distance(canvas_pos) > node_shape.size() * 2.0)
             }
         }
         PosetLayout::SquareGrid {
@@ -1251,7 +1251,7 @@ pub fn canvas_position_available(canvas_pos: CanvasPos, layout: &PosetLayout) ->
             node_shape: _,
         } => positions
             .iter()
-            .any(|(_, gpos)| gpos == &canvas_to_square_grid(canvas_pos, *spacing, *orientation)),
+            .all(|(_, gpos)| gpos != &canvas_to_square_grid(canvas_pos, *spacing, *orientation)),
         PosetLayout::HexGrid {
             positions,
             spacing,
@@ -1259,7 +1259,7 @@ pub fn canvas_position_available(canvas_pos: CanvasPos, layout: &PosetLayout) ->
             node_shape: _,
         } => positions
             .iter()
-            .any(|(_, gpos)| gpos == &canvas_to_axial(canvas_pos, *spacing, *orientation)),
+            .all(|(_, gpos)| gpos != &canvas_to_axial(canvas_pos, *spacing, *orientation)),
     }
 }
 
