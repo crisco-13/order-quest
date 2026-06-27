@@ -559,6 +559,16 @@ impl WithLayout<RulesConfig> {
     }
 
     pub fn delete_node(&mut self, board_pos: &BoardPosition) {
+        match &mut self.data.board.evaluator_config {
+            EvaluatorConfig::ExplicitSets(winning_sets) => {
+                winning_sets.retain(|s| !s.contains_pos(board_pos));
+            }
+            EvaluatorConfig::FixedConnection(fixed_connection_config) => {
+                for terminal_set in fixed_connection_config.terminal_nodes_mut().values_mut() {
+                    terminal_set.remove(board_pos);
+                }
+            }
+        }
         self.data.board.poset.remove_element(board_pos);
         self.poset_layout.remove_pos(board_pos);
     }
