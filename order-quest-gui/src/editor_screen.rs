@@ -67,15 +67,11 @@ impl EditorState {
                             if let Err(e) = self.rules.add_cover(*source, node_clicked) {
                                 self.last_error = Some(e.to_string());
                             } else {
-                                self.edit_mode = EditMode::AddCoverEdge {
-                                    pending_source: None,
-                                }
+                                *pending_source = None;
                             }
                         }
                         None => {
-                            self.edit_mode = EditMode::AddCoverEdge {
-                                pending_source: Some(node_clicked),
-                            }
+                            *pending_source = Some(node_clicked);
                         }
                     },
                     EditMode::AddNeighborEdge { pending_source } => match pending_source {
@@ -83,9 +79,7 @@ impl EditorState {
                             if let Err(e) = self.rules.add_neighbor_edge(*source, node_clicked) {
                                 self.last_error = Some(e.to_string());
                             } else {
-                                self.edit_mode = EditMode::AddNeighborEdge {
-                                    pending_source: None,
-                                }
+                                *pending_source = None;
                             }
                         }
                         None => {
@@ -139,6 +133,8 @@ impl EditorState {
                             self.rules.assign_terminal_node(canvas_pos, *player_id);
                         }
                     }
+                    EditMode::AddCoverEdge { pending_source } => *pending_source = None,
+                    EditMode::AddNeighborEdge { pending_source } => *pending_source = None,
                     _ => (),
                 }
             }
@@ -563,9 +559,8 @@ impl EditMode {
         };
         let claimed = None;
         let source_node = match self {
-            EditMode::AddCoverEdge {
-                pending_source: Some(source),
-            } => Some(source),
+            EditMode::AddCoverEdge { pending_source } => pending_source.as_ref(),
+            EditMode::AddNeighborEdge { pending_source } => pending_source.as_ref(),
             _ => None,
         };
         let winning_set = match self {
