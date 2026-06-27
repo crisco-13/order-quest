@@ -134,6 +134,11 @@ impl EditorState {
                             }
                         }
                     }
+                    EditMode::AssignTerminalNode { player_id } => {
+                        if canvas_position_available(canvas_pos, &self.rules.poset_layout) {
+                            self.rules.assign_terminal_node(canvas_pos, *player_id);
+                        }
+                    }
                     _ => (),
                 }
             }
@@ -244,6 +249,20 @@ impl EditorState {
                         pending_source: None,
                     }
                 }
+                ui.group(|ui| {
+                    if ui.button("Assign terminal node").clicked() {
+                        self.edit_mode = EditMode::AssignTerminalNode {
+                            player_id: PlayerId::first_id(),
+                        };
+                    }
+                    match &mut self.edit_mode {
+                        EditMode::AssignTerminalNode { player_id } => {
+                            ui.selectable_value(player_id, PlayerId::first_id(), "First Player");
+                            ui.selectable_value(player_id, PlayerId::second_id(), "Second Player");
+                        }
+                        _ => {}
+                    }
+                });
             }
         }
 
@@ -559,6 +578,25 @@ impl WithLayout<RulesConfig> {
             }
         }
         Ok(())
+    }
+
+    pub fn assign_terminal_node(&mut self, canvas_pos: CanvasPos, player_id: PlayerId) {
+        match &mut self.data.board.evaluator_config {
+            EvaluatorConfig::ExplicitSets(_) => {}
+            EvaluatorConfig::FixedConnection(fixed_connection_config) => {
+                let mut board_positions: Vec<_> = self.poset_layout.board_positions().collect();
+                board_positions.sort_unstable_by_key(|pos| pos.index());
+                let board_pos = next_board_pos_from_indices(
+                    self.poset_layout
+                        .board_positions()
+                        .map(|pos| pos.index())
+                        .collect(),
+                );
+
+                fixed_connection_config.assign_terminal_node(board_pos, player_id);
+                self.poset_layout.set_canvas_pos(board_pos, canvas_pos);
+            }
+        }
     }
 
     pub fn load_from_filename(filename: &storage::contents::FileName) -> anyhow::Result<Self> {
