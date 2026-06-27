@@ -106,7 +106,7 @@ impl EditorState {
                     EditMode::MoveNode { moving_node } => {
                         if moving_node.is_none() {
                             *moving_node = Some(node_clicked);
-                            self.rules.delete_node(&node_clicked);
+                            self.rules.remove_node_from_layout(&node_clicked);
                         }
                     }
                     _ => (),
@@ -123,7 +123,7 @@ impl EditorState {
                     EditMode::MoveNode { moving_node } => {
                         if let Some(node) = moving_node {
                             if canvas_position_available(canvas_pos, &self.rules.poset_layout) {
-                                self.rules.move_node(*node, canvas_pos);
+                                self.rules.place_node_in_layout(*node, canvas_pos);
                                 *moving_node = None;
                             }
                         }
@@ -593,8 +593,12 @@ impl WithLayout<RulesConfig> {
         self.data.board.poset.add_element(board_pos);
     }
 
-    pub fn move_node(&mut self, board_pos: BoardPosition, new_canvas_pos: CanvasPos) {
+    pub fn place_node_in_layout(&mut self, board_pos: BoardPosition, new_canvas_pos: CanvasPos) {
         self.poset_layout.set_canvas_pos(board_pos, new_canvas_pos);
+    }
+
+    pub fn remove_node_from_layout(&mut self, board_pos: &BoardPosition) {
+        self.poset_layout.remove_pos(board_pos);
     }
 
     pub fn delete_node(&mut self, board_pos: &BoardPosition) {
