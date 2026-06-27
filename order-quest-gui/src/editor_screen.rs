@@ -556,16 +556,6 @@ impl EditMode {
         };
     }
 
-    fn take_winning_set(self) -> Option<WinningSet> {
-        match self {
-            EditMode::DefineWinningSet { current_set } => match WinningSet::try_from(current_set) {
-                Ok(set) => Some(set),
-                Err(_) => None,
-            },
-            _ => None,
-        }
-    }
-
     fn new_node_painter(&self, hovered_node: Option<BoardPosition>) -> NodePainter<'_> {
         let selected = match self {
             EditMode::Select { selected } => Some(selected),

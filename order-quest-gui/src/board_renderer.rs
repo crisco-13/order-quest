@@ -329,17 +329,14 @@ impl PosetLayout {
 
     pub fn set_canvas_pos(&mut self, board_pos: BoardPosition, canvas_pos: CanvasPos) {
         match self {
-            Self::Free {
-                positions,
-                node_shape: _,
-            } => {
+            Self::Free { positions, .. } => {
                 positions.insert(board_pos, canvas_pos);
             }
             Self::SquareGrid {
                 positions,
                 spacing,
                 orientation,
-                node_shape: _,
+                ..
             } => {
                 positions.insert(
                     board_pos,
@@ -350,7 +347,7 @@ impl PosetLayout {
                 positions,
                 spacing,
                 orientation,
-                node_shape: _,
+                ..
             } => {
                 positions.insert(
                     board_pos,
@@ -387,15 +384,9 @@ impl PosetLayout {
 
     pub fn show_node_shape_selection(&mut self, ui: &mut egui::Ui) {
         let current_text = match *self.node_shape_mut() {
-            NodeShape::Circle { radius: _ } => "Circle",
-            NodeShape::Square {
-                apothem: _,
-                orientation: _,
-            } => "Square",
-            NodeShape::Hexagon {
-                apothem: _,
-                orientation: _,
-            } => "Hexagon",
+            NodeShape::Circle { .. } => "Circle",
+            NodeShape::Square { .. } => "Square",
+            NodeShape::Hexagon { .. } => "Hexagon",
         };
 
         egui::ComboBox::from_label("Node shape")
@@ -414,20 +405,9 @@ impl PosetLayout {
         ui.add(egui::DragValue::new(&mut size).range(10..=200));
         *self.node_shape_mut().size_mut() = size / 100.0;
 
-        if !matches!(
-            self,
-            PosetLayout::HexGrid {
-                positions: _,
-                spacing: _,
-                orientation: _,
-                node_shape: _
-            }
-        ) {
+        if !matches!(self, PosetLayout::HexGrid { .. }) {
             match self.node_shape_mut() {
-                NodeShape::Hexagon {
-                    apothem: _,
-                    orientation,
-                } => {
+                NodeShape::Hexagon { orientation, .. } => {
                     ui.horizontal(|ui| {
                         ui.selectable_value(orientation, HexOrientation::PointyTop, "Pointy top");
                         ui.selectable_value(orientation, HexOrientation::FlatTop, "Flat top");
@@ -437,20 +417,9 @@ impl PosetLayout {
             }
         }
 
-        if !matches!(
-            self,
-            PosetLayout::SquareGrid {
-                positions: _,
-                spacing: _,
-                orientation: _,
-                node_shape: _
-            }
-        ) {
+        if !matches!(self, PosetLayout::SquareGrid { .. }) {
             match self.node_shape_mut() {
-                NodeShape::Square {
-                    apothem: _,
-                    orientation,
-                } => {
+                NodeShape::Square { orientation, .. } => {
                     ui.horizontal(|ui| {
                         ui.selectable_value(
                             orientation,
@@ -685,26 +654,12 @@ impl NodeShape {
                 let vertices = self.canvas_vertices(center).unwrap();
                 point_in_polygon(point, &vertices)
             }
-            NodeShape::Hexagon { orientation, .. } => {
+            NodeShape::Hexagon { .. } => {
                 let vertices = self.canvas_vertices(center).unwrap();
                 point_in_polygon(point, &vertices)
             }
         }
     }
-
-    // fn shape_contains_screen_point(&self, point: ScreenPos, center: ScreenPos, zoom: f32) -> bool {
-    //     match self {
-    //         NodeShape::Circle { .. } => point_in_circle(point, center, self.screen_size(zoom)),
-    //         NodeShape::Square { .. } => {
-    //             let vertices = self.screen_vertices(center, zoom).unwrap();
-    //             screen_point_in_polygon(point, &vertices)
-    //         }
-    //         NodeShape::Hexagon { orientation, .. } => {
-    //             let vertices = self.screen_vertices(center, zoom).unwrap();
-    //             screen_point_in_polygon(point, &vertices)
-    //         }
-    //     }
-    // }
 
     pub fn paint(
         &self,
