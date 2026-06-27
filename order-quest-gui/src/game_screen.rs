@@ -13,8 +13,8 @@ use std::{collections::HashMap, sync::mpsc};
 
 use crate::{
     board_renderer::{
-        BoardPosition, BoardRenderer, EvaluatorOverlay, ExplicitSetsHighlight, NodeColorMode,
-        Poset, PosetLayout, WithLayout,
+        BoardPosition, BoardRenderer, EvaluatorOverlay, ExplicitSetsHighlight, NodePainter, Poset,
+        PosetLayout, WithLayout,
     },
     editor_screen::EditorState,
     players::{
@@ -100,18 +100,18 @@ impl GameScreenState {
             ActiveGame::FixedConnection(game) => EvaluatorOverlay::FixedConnection {
                 terminal_nodes: game.evaluator().terminal_nodes(),
                 neighbor_edges: &game.evaluator().neighbor_edges(),
-                show_neighbor_edges: true,
+                show_neighbor_edges: false,
             },
         };
 
-        let node_color_mode = active_game.new_node_color_mode(self.renderer.hovered_node);
+        let node_painter = active_game.new_node_painter(self.renderer.hovered_node);
 
         let interaction = self.renderer.show(
             ui,
             &self.active_game.poset(),
             &self.poset_layout,
-            Some(evaluator_overlay),
-            &node_color_mode,
+            Some(&evaluator_overlay),
+            &node_painter,
         );
 
         match &self.ai_state {
@@ -494,13 +494,13 @@ impl ActiveGame {
         }
     }
 
-    fn new_node_color_mode(&self, hovered_node: Option<BoardPosition>) -> NodeColorMode<'_> {
+    fn new_node_painter(&self, hovered_node: Option<BoardPosition>) -> NodePainter<'_> {
         let selected = None;
         let claimed = Some(self.claimed_positions());
         let source_node = None;
         let winning_set = None;
 
-        NodeColorMode::new(hovered_node, selected, claimed, source_node, winning_set)
+        NodePainter::new(hovered_node, selected, claimed, source_node, winning_set)
     }
 }
 
@@ -557,7 +557,7 @@ impl EvaluatorConfig {
         match &self {
             EvaluatorConfig::ExplicitSets(sets) => Some(EvaluatorOverlay::ExplicitSets {
                 winning_sets: sets,
-                highlight_mode: ExplicitSetsHighlight::AllSets,
+                highlight_mode: ExplicitSetsHighlight::default(),
             }),
             EvaluatorConfig::FixedConnection(config) => Some(EvaluatorOverlay::FixedConnection {
                 terminal_nodes: config.terminal_nodes(),

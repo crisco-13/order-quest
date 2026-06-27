@@ -8,7 +8,7 @@ use poset_game::{
 
 use crate::{
     board_renderer::{
-        BoardPosition, BoardRenderer, CanvasPos, HexOrientation, NodeColorMode, NodeShape,
+        BoardPosition, BoardRenderer, CanvasPos, HexOrientation, NodePainter, NodeShape,
         PosetLayout, SquareOrientation, WithLayout, canvas_position_available,
     },
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
@@ -48,16 +48,14 @@ impl EditorState {
                 .evaluator_config
                 .new_evaluator_overlay();
 
-            let node_color_mode = self
-                .edit_mode
-                .new_node_color_mode(self.renderer.hovered_node);
+            let node_painter = self.edit_mode.new_node_painter(self.renderer.hovered_node);
 
             let interaction = self.renderer.show(
                 ui,
                 &self.rules.data.board.poset,
                 &self.rules.poset_layout,
-                evaluator_overlay,
-                &node_color_mode,
+                evaluator_overlay.as_ref(),
+                &node_painter,
             );
 
             if let Some(node_clicked) = interaction.clicked_node {
@@ -552,7 +550,7 @@ impl EditMode {
         }
     }
 
-    fn new_node_color_mode(&self, hovered_node: Option<BoardPosition>) -> NodeColorMode<'_> {
+    fn new_node_painter(&self, hovered_node: Option<BoardPosition>) -> NodePainter<'_> {
         let selected = match self {
             EditMode::Select { selected } => Some(selected),
             _ => None,
@@ -568,7 +566,7 @@ impl EditMode {
             _ => None,
         };
 
-        NodeColorMode::new(hovered_node, selected, claimed, source_node, winning_set)
+        NodePainter::new(hovered_node, selected, claimed, source_node, winning_set)
     }
 }
 

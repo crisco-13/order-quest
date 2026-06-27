@@ -14,25 +14,28 @@ use poset_game::{
 };
 use serde::{Deserialize, Serialize};
 
-const POSET_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 192, 128, 192);
 const BASE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 128, 128, 60);
 const NODE_INDEX_COLOR: Color32 = Color32::WHITE;
+const COVER_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 192, 128, 192);
+const NEIGHBOR_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(255, 165, 0, 200);
+
 const HOVERED_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(50, 190, 50, 40);
 const SELECTED_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(180, 150, 30, 120);
 const PLAYER_ONE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(200, 30, 30, 192);
 const PLAYER_TWO_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(30, 30, 200, 192);
-const BASE_NOVE_OUTLINE_COLOR: Color32 = Color32::WHITE;
+const PLAYER_ONE_TERMINAL_NODE_COLOR: Color32 =
+    Color32::from_rgba_unmultiplied_const(220, 50, 50, 255);
+const PLAYER_TWO_TERMINAL_NODE_COLOR: Color32 =
+    Color32::from_rgba_unmultiplied_const(50, 50, 220, 255);
+
+const BASE_NODE_OUTLINE_COLOR: Color32 = Color32::WHITE;
 const SOURCE_NODE_OUTLINE_COLOR: Color32 = Color32::DARK_RED;
-const WINNING_SET_NODE_OUTLINE_COLOR: Color32 = Color32::GREEN;
-const SET_FILL_ALPHA: u8 = 130;
-const NEIGHBOR_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(255, 165, 0, 200);
-const NEIGHBOR_EDGE_WIDTH: f32 = 2.0;
-const TERMINAL_NODE_RING_OFFSET: f32 = 8.0;
-const TERMINAL_NODE_RING_WIDTH: f32 = 4.0;
-const PLAYER_ONE_TERMINAL_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(220, 50, 50, 255);
-const PLAYER_TWO_TERMINAL_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(50, 50, 220, 255);
+const WINNING_SET_NODE_OUTLINE_COLOR: Color32 =
+    Color32::from_rgba_unmultiplied_const(200, 200, 255, 255);
 
 const NODE_OUTLINE_WIDTH: f32 = 3.0;
+const COVER_EDGE_WIDTH: f32 = 5.0;
+const NEIGHBOR_EDGE_WIDTH: f32 = 2.0;
 
 pub type ScreenPos = Pos2;
 pub type BoardPosition = board::Position;
@@ -294,10 +297,10 @@ impl PosetLayout {
 
     pub fn canvas_positions(&self) -> impl Iterator<Item = CanvasPos> {
         self.board_positions()
-            .map(|pos| self.canvas_pos(pos).unwrap())
+            .map(|pos| self.get_canvas_pos(pos).unwrap())
     }
 
-    pub fn canvas_pos(&self, board_pos: &BoardPosition) -> Option<CanvasPos> {
+    pub fn get_canvas_pos(&self, board_pos: &BoardPosition) -> Option<CanvasPos> {
         match self {
             Self::Free {
                 positions,
@@ -356,28 +359,26 @@ impl PosetLayout {
         }
     }
 
+    pub fn get_screen_pos(
+        &self,
+        board_pos: &BoardPosition,
+        viewport_origin: ScreenPos,
+        zoom: f32,
+        pan: Vec2,
+    ) -> Option<ScreenPos> {
+        self.get_canvas_pos(board_pos)
+            .map(|cpos| canvas_to_screen(cpos, viewport_origin, zoom, pan))
+    }
+
     pub fn remove_pos(&mut self, pos: &BoardPosition) {
         match self {
-            PosetLayout::Free {
-                positions,
-                node_shape: _,
-            } => {
+            PosetLayout::Free { positions, .. } => {
                 positions.remove(pos);
             }
-            PosetLayout::SquareGrid {
-                positions,
-                spacing: _,
-                node_shape: _,
-                orientation: _,
-            } => {
+            PosetLayout::SquareGrid { positions, .. } => {
                 positions.remove(pos);
             }
-            PosetLayout::HexGrid {
-                positions,
-                spacing: _,
-                orientation: _,
-                node_shape: _,
-            } => {
+            PosetLayout::HexGrid { positions, .. } => {
                 positions.remove(pos);
             }
         }
@@ -708,14 +709,14 @@ impl NodeShape {
         &self,
         painter: &Painter,
         center: ScreenPos,
-        color: Color32,
+        fill: Color32,
         stroke: Stroke,
         zoom: f32,
     ) {
         match self {
             NodeShape::Circle { radius } => {
                 let screen_radius = radius * zoom - NODE_OUTLINE_WIDTH;
-                painter.circle_filled(center, screen_radius, color);
+                painter.circle_filled(center, screen_radius, fill);
                 painter.circle_stroke(center, screen_radius, stroke)
             }
             NodeShape::Square {
@@ -723,14 +724,14 @@ impl NodeShape {
                 orientation: _,
             } => {
                 let verts = self.screen_vertices(center, zoom).unwrap();
-                painter.add(egui::Shape::convex_polygon(verts, color, stroke))
+                painter.add(egui::Shape::convex_polygon(verts, fill, stroke))
             }
             NodeShape::Hexagon {
                 apothem: _,
                 orientation: _,
             } => {
                 let verts = self.screen_vertices(center, zoom).unwrap();
-                painter.add(egui::Shape::convex_polygon(verts, color, stroke))
+                painter.add(egui::Shape::convex_polygon(verts, fill, stroke))
             }
         };
     }
@@ -785,7 +786,7 @@ fn point_in_polygon(point: CanvasPos, vertices: &[CanvasPos]) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct NodeColorMode<'a> {
+pub struct NodePainter<'a> {
     pub hovered: Option<BoardPosition>,
     pub selected: Option<&'a HashSet<BoardPosition>>,
     pub claimed: Option<&'a HashMap<BoardPosition, Player>>,
@@ -793,7 +794,7 @@ pub struct NodeColorMode<'a> {
     pub winning_set: Option<&'a HashSet<BoardPosition>>,
 }
 
-impl<'a> NodeColorMode<'a> {
+impl<'a> NodePainter<'a> {
     pub fn new(
         hovered: Option<BoardPosition>,
         selected: Option<&'a HashSet<BoardPosition>>,
@@ -810,49 +811,104 @@ impl<'a> NodeColorMode<'a> {
         }
     }
 
-    fn paint_node(
+    fn node_fill_color(
         &self,
-        painter: &Painter,
-        screen_pos: ScreenPos,
-        pos: &BoardPosition,
-        node_shape: NodeShape,
-        zoom: f32,
-    ) {
-        let mut color = if self.selected.is_some_and(|s| s.contains(pos)) {
-            SELECTED_NODE_COLOR
-        } else if self.claimed.is_some_and(|m| m.contains_key(pos)) {
-            let player_id = self.claimed.unwrap().get(pos).unwrap().id();
-            if player_id.is_first() {
-                PLAYER_ONE_NODE_COLOR
-            } else if player_id.is_second() {
-                PLAYER_TWO_NODE_COLOR
+        board_pos: &BoardPosition,
+        overlay: Option<&EvaluatorOverlay>,
+    ) -> Color32 {
+        let mut color =
+            if let Some(Some(player_id)) = overlay.map(|oe| oe.terminal_node_for(board_pos)) {
+                if player_id.is_first() {
+                    PLAYER_ONE_TERMINAL_NODE_COLOR
+                } else {
+                    PLAYER_TWO_TERMINAL_NODE_COLOR
+                }
+            } else if self.selected.is_some_and(|s| s.contains(board_pos)) {
+                SELECTED_NODE_COLOR
+            } else if self.claimed.is_some_and(|m| m.contains_key(board_pos)) {
+                let player_id = self.claimed.unwrap().get(board_pos).unwrap().id();
+                if player_id.is_first() {
+                    PLAYER_ONE_NODE_COLOR
+                } else if player_id.is_second() {
+                    PLAYER_TWO_NODE_COLOR
+                } else {
+                    BASE_NODE_COLOR
+                }
             } else {
                 BASE_NODE_COLOR
-            }
-        } else {
-            BASE_NODE_COLOR
-        };
+            };
 
-        if self.hovered.is_some_and(|p| &p == pos) {
+        if self.hovered.is_some_and(|p| &p == board_pos) {
             color = color.gamma_multiply(2.0);
             color = color.blend(HOVERED_NODE_COLOR);
         }
 
-        let outline_color = if self.source_node.is_some_and(|p| p == pos) {
+        color
+    }
+
+    fn node_outline_color(
+        &self,
+        board_pos: &BoardPosition,
+        overlay: Option<&EvaluatorOverlay>,
+    ) -> Color32 {
+        if let Some(EvaluatorOverlay::ExplicitSets {
+            winning_sets,
+            highlight_mode,
+        }) = overlay
+            && matches!(highlight_mode, ExplicitSetsHighlight::HoveredNode)
+            && let Some(hovered) = self.hovered
+            && winning_sets
+                .iter()
+                .any(|set| set.contains_pos(board_pos) && set.contains_pos(&hovered))
+        {
+            return WINNING_SET_NODE_OUTLINE_COLOR;
+        }
+        if self.source_node.is_some_and(|p| p == board_pos) {
             SOURCE_NODE_OUTLINE_COLOR
-        } else if self.winning_set.is_some_and(|s| s.contains(pos)) {
+        } else if self.winning_set.is_some_and(|s| s.contains(board_pos)) {
             WINNING_SET_NODE_OUTLINE_COLOR
         } else {
-            BASE_NOVE_OUTLINE_COLOR
-        };
+            BASE_NODE_OUTLINE_COLOR
+        }
+    }
+
+    pub fn paint(
+        &self,
+        painter: &Painter,
+        center: ScreenPos,
+        board_pos: &BoardPosition,
+        node_shape: &NodeShape,
+        zoom: f32,
+        overlay: Option<&EvaluatorOverlay>,
+    ) {
+        let fill = self.node_fill_color(board_pos, overlay);
+
+        let outline_color = self.node_outline_color(board_pos, overlay);
 
         let stroke = Stroke::new(NODE_OUTLINE_WIDTH, outline_color);
 
-        node_shape.paint(painter, screen_pos, color, stroke, zoom);
+        node_shape.paint(painter, center, fill, stroke, zoom);
+
+        let node_screen_size = node_shape.screen_size(zoom);
+
+        let node_text = if overlay.is_some_and(|oe| oe.terminal_node_for(board_pos).is_some()) {
+            "".to_string()
+        } else {
+            board_pos.to_string()
+        };
+        let text_color = NODE_INDEX_COLOR;
+
+        painter.text(
+            center,
+            egui::Align2::CENTER_CENTER,
+            format!("{node_text}"),
+            egui::FontId::proportional(node_screen_size * 0.7),
+            text_color,
+        );
     }
 }
 
-impl<'a> Default for NodeColorMode<'a> {
+impl<'a> Default for NodePainter<'a> {
     fn default() -> Self {
         Self {
             hovered: Default::default(),
@@ -864,13 +920,6 @@ impl<'a> Default for NodeColorMode<'a> {
     }
 }
 
-fn winning_set_color(index: usize) -> Color32 {
-    const GOLDEN_RATIO: f32 = 0.618_033_98;
-    const INITIAL_HUE: f32 = 0.13;
-    let hue = (INITIAL_HUE + index as f32 * GOLDEN_RATIO) % 1.0;
-    let color = egui::ecolor::Hsva::new(hue, 0.75, 0.85, 1.0);
-    Color32::from(color)
-}
 #[derive(Debug, Clone)]
 pub struct BoardRenderer {
     pub pan: Vec2,
@@ -884,8 +933,8 @@ impl BoardRenderer {
         ui: &mut egui::Ui,
         poset: &Poset,
         poset_layout: &PosetLayout,
-        overlay: Option<EvaluatorOverlay<'_>>,
-        color_mode: &NodeColorMode<'_>,
+        overlay: Option<&EvaluatorOverlay<'_>>,
+        node_painter: &NodePainter<'_>,
     ) -> PosetInteraction {
         let desired_size = ui.available_size();
         let (response, painter) = ui.allocate_painter(desired_size, egui::Sense::click_and_drag());
@@ -895,13 +944,16 @@ impl BoardRenderer {
 
         self.hovered_node = self.find_hovered_node(viewport_origin, poset_layout, &response);
 
-        self.paint_nodes(&painter, poset_layout, viewport_origin, color_mode);
+        self.paint_nodes(
+            &painter,
+            poset_layout,
+            viewport_origin,
+            node_painter,
+            overlay,
+        );
         self.paint_edges(&painter, poset, poset_layout, viewport_origin);
         if let Some(ref ov) = overlay {
             self.paint_overlay_background(&painter, poset_layout, viewport_origin, ov);
-        }
-        if let Some(ref ov) = overlay {
-            self.paint_overlay_foreground(&painter, poset_layout, viewport_origin, ov);
         }
 
         self.zoom(ui, &response, viewport_origin);
@@ -939,26 +991,19 @@ impl BoardRenderer {
         painter: &Painter,
         layout: &PosetLayout,
         viewport_origin: ScreenPos,
-        color_mode: &NodeColorMode<'_>,
+        node_painter: &NodePainter<'_>,
+        overlay: Option<&EvaluatorOverlay<'_>>,
     ) {
-        let node_screen_size = layout.node_shape().screen_size(self.zoom);
         for board_pos in layout.board_positions() {
-            let canvas_pos = layout.canvas_pos(board_pos).unwrap();
+            let canvas_pos = layout.get_canvas_pos(board_pos).unwrap();
             let screen_pos = canvas_to_screen(canvas_pos, viewport_origin, self.zoom, self.pan);
-            color_mode.paint_node(
+            node_painter.paint(
                 painter,
                 screen_pos,
                 board_pos,
-                *layout.node_shape(),
+                layout.node_shape(),
                 self.zoom,
-            );
-
-            painter.text(
-                screen_pos,
-                egui::Align2::CENTER_CENTER,
-                format!("{}", board_pos),
-                egui::FontId::proportional(node_screen_size * 0.9),
-                NODE_INDEX_COLOR,
+                overlay,
             );
         }
     }
@@ -971,17 +1016,18 @@ impl BoardRenderer {
         viewport_origin: ScreenPos,
     ) {
         for (a, b) in poset.covers() {
-            let a_canvas_pos = layout.canvas_pos(a).expect("node should be valid");
-            let a_screen_pos = canvas_to_screen(a_canvas_pos, viewport_origin, self.zoom, self.pan);
-            let b_canvas_pos = layout.canvas_pos(b).expect("node should be valid");
-            let b_screen_pos = canvas_to_screen(b_canvas_pos, viewport_origin, self.zoom, self.pan);
-
-            let vec = b_screen_pos - a_screen_pos;
-            let d = vec.length() - layout.node_shape().screen_size(self.zoom);
-            let vec = vec.normalized() * d;
-            let origin = a_screen_pos + 0.35 * vec;
-
-            painter.arrow(origin, vec, egui::Stroke::new(5.0, POSET_EDGE_COLOR));
+            if let Some(a_screen_pos) =
+                layout.get_screen_pos(a, viewport_origin, self.zoom, self.pan)
+                && let Some(b_screen_pos) =
+                    layout.get_screen_pos(b, viewport_origin, self.zoom, self.pan)
+            {
+                paint_cover_edge(
+                    painter,
+                    a_screen_pos,
+                    b_screen_pos,
+                    layout.node_shape().screen_size(self.zoom),
+                );
+            }
         }
     }
 
@@ -993,19 +1039,7 @@ impl BoardRenderer {
         overlay: &EvaluatorOverlay<'_>,
     ) {
         match overlay {
-            EvaluatorOverlay::ExplicitSets {
-                winning_sets,
-                highlight_mode,
-            } => {
-                todo!()
-                // self.paint_set_fills(
-                //     painter,
-                //     layout,
-                //     viewport_origin,
-                //     winning_sets,
-                //     highlight_mode,
-                // );
-            }
+            EvaluatorOverlay::ExplicitSets { .. } => {}
             EvaluatorOverlay::FixedConnection {
                 neighbor_edges,
                 show_neighbor_edges,
@@ -1013,60 +1047,6 @@ impl BoardRenderer {
             } => {
                 if *show_neighbor_edges {
                     self.paint_neighbor_edges(painter, layout, viewport_origin, neighbor_edges);
-                }
-            }
-        }
-    }
-
-    fn paint_overlay_foreground(
-        &self,
-        painter: &Painter,
-        layout: &PosetLayout,
-        viewport_origin: ScreenPos,
-        overlay: &EvaluatorOverlay<'_>,
-    ) {
-        if let EvaluatorOverlay::FixedConnection { terminal_nodes, .. } = overlay {
-            self.paint_terminal_nodes(painter, layout, viewport_origin, terminal_nodes);
-        }
-    }
-
-    fn paint_set_fills(
-        &self,
-        painter: &Painter,
-        layout: &PosetLayout,
-        viewport_origin: ScreenPos,
-        winning_sets: &[WinningSet],
-        highlight_mode: &ExplicitSetsHighlight,
-    ) {
-        if winning_sets.is_empty() {
-            return;
-        }
-
-        let sets_to_paint: Vec<(usize, &WinningSet)> = match highlight_mode {
-            ExplicitSetsHighlight::AllSets => winning_sets.iter().enumerate().collect(),
-            ExplicitSetsHighlight::HoveredNode => match self.hovered_node {
-                None => return,
-                Some(hovered) => winning_sets
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, set)| set.contains_pos(&hovered))
-                    .collect(),
-            },
-        };
-
-        if sets_to_paint.is_empty() {
-            return;
-        }
-
-        let node_screen_size = layout.node_shape().screen_size(self.zoom);
-
-        for (set_idx, winning_set) in sets_to_paint {
-            let color = winning_set_color(set_idx);
-            for pos in winning_set.positions() {
-                if let Some(canvas_pos) = layout.canvas_pos(pos) {
-                    let screen_pos =
-                        canvas_to_screen(canvas_pos, viewport_origin, self.zoom, self.pan);
-                    painter.circle_filled(screen_pos, node_screen_size, color);
                 }
             }
         }
@@ -1080,46 +1060,15 @@ impl BoardRenderer {
         edges: &[[BoardPosition; 2]],
     ) {
         for [a, b] in edges {
-            let Some(a_canvas) = layout.canvas_pos(a) else {
+            let Some(a_canvas) = layout.get_canvas_pos(a) else {
                 continue;
             };
-            let Some(b_canvas) = layout.canvas_pos(b) else {
+            let Some(b_canvas) = layout.get_canvas_pos(b) else {
                 continue;
             };
             let a_screen = canvas_to_screen(a_canvas, viewport_origin, self.zoom, self.pan);
             let b_screen = canvas_to_screen(b_canvas, viewport_origin, self.zoom, self.pan);
-            painter.line_segment(
-                [a_screen, b_screen],
-                Stroke::new(NEIGHBOR_EDGE_WIDTH, NEIGHBOR_EDGE_COLOR),
-            );
-        }
-    }
-
-    fn paint_terminal_nodes(
-        &self,
-        painter: &Painter,
-        layout: &PosetLayout,
-        viewport_origin: ScreenPos,
-        terminal_nodes: &HashMap<PlayerId, HashSet<BoardPosition>>,
-    ) {
-        let node_screen_size = layout.node_shape().screen_size(self.zoom);
-        for (player_id, positions) in terminal_nodes {
-            let color = if player_id.is_first() {
-                PLAYER_ONE_TERMINAL_COLOR
-            } else {
-                PLAYER_TWO_TERMINAL_COLOR
-            };
-            for pos in positions {
-                if let Some(canvas_pos) = layout.canvas_pos(pos) {
-                    let screen_pos =
-                        canvas_to_screen(canvas_pos, viewport_origin, self.zoom, self.pan);
-                    painter.circle_stroke(
-                        screen_pos,
-                        node_screen_size + TERMINAL_NODE_RING_OFFSET,
-                        Stroke::new(TERMINAL_NODE_RING_WIDTH, color),
-                    );
-                }
-            }
+            paint_neighbor_edge(painter, a_screen, b_screen);
         }
     }
 
@@ -1211,11 +1160,36 @@ impl Default for BoardRenderer {
     }
 }
 
+pub fn paint_cover_edge(
+    painter: &Painter,
+    a_screen_pos: ScreenPos,
+    b_screen_pos: ScreenPos,
+    node_screen_size: f32,
+) {
+    let vec = b_screen_pos - a_screen_pos;
+    let d = vec.length() - node_screen_size;
+    let vec = vec.normalized() * d;
+    let origin = a_screen_pos + 0.25 * vec;
+
+    painter.arrow(
+        origin,
+        vec,
+        egui::Stroke::new(COVER_EDGE_WIDTH, COVER_EDGE_COLOR),
+    );
+}
+
+pub fn paint_neighbor_edge(painter: &Painter, a_screen_pos: ScreenPos, b_screen_pos: ScreenPos) {
+    painter.line_segment(
+        [a_screen_pos, b_screen_pos],
+        Stroke::new(NEIGHBOR_EDGE_WIDTH, NEIGHBOR_EDGE_COLOR),
+    );
+}
+
 pub fn node_near_in_canvas(canvas_pos: CanvasPos, layout: &PosetLayout) -> Option<BoardPosition> {
     layout
         .board_positions()
         .filter_map(|pos| {
-            let center = layout.canvas_pos(pos).unwrap();
+            let center = layout.get_canvas_pos(pos).unwrap();
             let d = canvas_pos.distance(center);
             (layout
                 .node_shape()
@@ -1283,7 +1257,21 @@ pub enum EvaluatorOverlay<'a> {
     },
 }
 
+impl<'a> EvaluatorOverlay<'a> {
+    pub fn terminal_node_for(&self, board_pos: &BoardPosition) -> Option<&PlayerId> {
+        match self {
+            EvaluatorOverlay::ExplicitSets { .. } => None,
+            EvaluatorOverlay::FixedConnection { terminal_nodes, .. } => terminal_nodes
+                .iter()
+                .find_map(|(pl, ts)| ts.contains(board_pos).then_some(pl)),
+        }
+    }
+}
+
+#[derive(Default)]
 pub enum ExplicitSetsHighlight {
     AllSets,
+    #[default]
     HoveredNode,
+    None,
 }
