@@ -153,185 +153,221 @@ impl EditorState {
         ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
             match self.current_level {
                 EditorLevel::Poset => self.show_poset_level_tools(ui),
-                EditorLevel::Config => self.show_config_level_tools(ui),
+                EditorLevel::Evaluator => self.show_config_level_tools(ui),
                 EditorLevel::Rules => self.show_rules_level_tools(ui),
             }
-            if ui.button("Select").clicked() {
-                match self.edit_mode {
-                    EditMode::Select { selected: _ } => (),
-                    _ => self.edit_mode.new_selection(),
+            ui.group(|ui| {
+                if ui.button("Delete").clicked() {
+                    self.edit_mode = EditMode::Delete;
+                }
+                if ui.button("Move node").clicked() {
+                    self.edit_mode = EditMode::MoveNode { moving_node: None };
+                }
+                if ui.button("Select").clicked() {
+                    match self.edit_mode {
+                        EditMode::Select { selected: _ } => (),
+                        _ => self.edit_mode.new_selection(),
+                    }
+                }
+            });
+        });
+    }
+
+    fn show_level_options(&mut self, ui: &mut egui::Ui) {
+        ui.group(|ui| {
+            if ui
+                .add_enabled(
+                    !matches!(self.current_level, EditorLevel::Poset),
+                    egui::Button::new("Poset"),
+                )
+                .clicked()
+            {
+                self.current_level = EditorLevel::Poset;
+                self.edit_mode = EditMode::PlaceNode;
+            }
+            if ui
+                .add_enabled(
+                    !matches!(self.current_level, EditorLevel::Evaluator),
+                    egui::Button::new("Pattern Evaluator"),
+                )
+                .clicked()
+            {
+                self.current_level = EditorLevel::Evaluator;
+                self.edit_mode.new_selection();
+            }
+            if ui
+                .add_enabled(
+                    !matches!(self.current_level, EditorLevel::Rules),
+                    egui::Button::new("Rules"),
+                )
+                .clicked()
+            {
+                self.current_level = EditorLevel::Rules;
+                match &self.rules.data.board.evaluator_config {
+                    EvaluatorConfig::ExplicitSets(_) => self.edit_mode.new_winning_set(),
+                    EvaluatorConfig::FixedConnection(_) => {
+                        self.edit_mode = EditMode::AddNeighborEdge {
+                            pending_source: None,
+                        };
+                    }
                 }
             }
         });
     }
 
     fn show_poset_level_tools(&mut self, ui: &mut egui::Ui) {
+        self.show_level_options(ui);
         self.show_poset_layout_config(ui);
         ui.group(|ui| {
             if ui.button("Add node").clicked() {
                 self.edit_mode = EditMode::PlaceNode;
-            }
-            if ui.button("Move node").clicked() {
-                self.edit_mode = EditMode::MoveNode { moving_node: None };
             }
             if ui.button("Add cover").clicked() {
                 self.edit_mode = EditMode::AddCoverEdge {
                     pending_source: None,
                 };
             }
-            if ui.button("Delete").clicked() {
-                self.edit_mode = EditMode::Delete;
-            }
         });
-        if ui.button("Pattern Evaluator Config").clicked() {
-            self.current_level = EditorLevel::Config;
-        }
     }
 
     fn show_config_level_tools(&mut self, ui: &mut egui::Ui) {
+        self.show_level_options(ui);
         let eval_config = &mut self.rules.data.board.evaluator_config;
 
-        let current_text = match eval_config {
-            EvaluatorConfig::ExplicitSets(_) => "Explicit Sets",
-            EvaluatorConfig::FixedConnection(_) => "Fixed Connection",
-        };
-        egui::ComboBox::from_label("Evaluator Config")
-            .selected_text(format! {"{}", current_text})
-            .show_ui(ui, |ui| {
-                if ui
-                    .selectable_label(
-                        matches!(eval_config, EvaluatorConfig::ExplicitSets(_)),
-                        "Explicit Sets",
-                    )
-                    .clicked()
-                {
-                    *eval_config = EvaluatorConfig::ExplicitSets(vec![]);
-                    self.edit_mode.new_winning_set();
+        ui.group(|ui| {
+            ui.label("Select evaluator");
+            if ui
+                .selectable_value(
+                    eval_config,
+                    EvaluatorConfig::ExplicitSets(vec![]),
+                    "Explicit sets",
+                )
+                .clicked()
+            {
+                self.edit_mode.new_winning_set();
+            };
+            if ui
+                .selectable_value(
+                    eval_config,
+                    EvaluatorConfig::FixedConnection(FixedConnectionConfig::new_empty()),
+                    "Fixed connection",
+                )
+                .clicked()
+            {
+                self.edit_mode = EditMode::AddNeighborEdge {
+                    pending_source: None,
                 };
-                if ui
-                    .selectable_label(
-                        matches!(eval_config, EvaluatorConfig::FixedConnection(_)),
-                        "Fixed Connection",
-                    )
-                    .clicked()
-                {
-                    *eval_config =
-                        EvaluatorConfig::FixedConnection(FixedConnectionConfig::default());
-                    match self.edit_mode {
-                        EditMode::Select { selected: _ } => (),
-                        _ => self.edit_mode.new_selection(),
-                    }
-                };
-            });
+            }
+        });
         match &mut self.rules.data.board.evaluator_config {
             EvaluatorConfig::ExplicitSets(sets) => {
-                if ui.button("Winning set").clicked() {
-                    self.edit_mode.new_winning_set();
-                }
-                if ui.button("Finish set").clicked() {
-                    match &self.edit_mode {
-                        EditMode::DefineWinningSet { current_set } => {
-                            match WinningSet::try_from(current_set.clone()) {
-                                Ok(set) => {
-                                    sets.push(set);
-                                    self.edit_mode.new_winning_set();
-                                }
-                                Err(_) => {}
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            EvaluatorConfig::FixedConnection(_) => {
-                if ui.button("Add neighbor edge").clicked() {
-                    self.edit_mode = EditMode::AddNeighborEdge {
-                        pending_source: None,
-                    }
-                }
                 ui.group(|ui| {
-                    if ui.button("Assign terminal node").clicked() {
-                        self.edit_mode = EditMode::AssignTerminalNode {
-                            player_id: PlayerId::first_id(),
-                        };
+                    if ui.button("Define winning set").clicked() {
+                        self.edit_mode.new_winning_set();
                     }
-                    match &mut self.edit_mode {
-                        EditMode::AssignTerminalNode { player_id } => {
-                            ui.selectable_value(player_id, PlayerId::first_id(), "First Player");
-                            ui.selectable_value(player_id, PlayerId::second_id(), "Second Player");
+                    if ui.button("Finish set").clicked() {
+                        match &self.edit_mode {
+                            EditMode::DefineWinningSet { current_set } => {
+                                match WinningSet::try_from(current_set.clone()) {
+                                    Ok(set) => {
+                                        sets.push(set);
+                                        self.edit_mode.new_winning_set();
+                                    }
+                                    Err(_) => {}
+                                }
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
                 });
             }
-        }
-
-        if ui.button("Poset").clicked() {
-            self.current_level = EditorLevel::Poset;
-        }
-
-        if ui.button("Rules").clicked() {
-            self.current_level = EditorLevel::Rules;
+            EvaluatorConfig::FixedConnection(_) => {
+                ui.group(|ui| {
+                    if ui.button("Add neighbor edge").clicked() {
+                        self.edit_mode = EditMode::AddNeighborEdge {
+                            pending_source: None,
+                        }
+                    };
+                    ui.group(|ui| {
+                        if ui.button("Assign terminal node").clicked() {
+                            self.edit_mode = EditMode::AssignTerminalNode {
+                                player_id: PlayerId::first_id(),
+                            };
+                        }
+                        match &mut self.edit_mode {
+                            EditMode::AssignTerminalNode { player_id } => {
+                                ui.selectable_value(
+                                    player_id,
+                                    PlayerId::first_id(),
+                                    "First Player",
+                                );
+                                ui.selectable_value(
+                                    player_id,
+                                    PlayerId::second_id(),
+                                    "Second Player",
+                                );
+                            }
+                            _ => {}
+                        }
+                    });
+                });
+            }
         }
     }
 
     fn show_rules_level_tools(&mut self, ui: &mut egui::Ui) {
-        egui::ComboBox::from_label("First Player")
-            .selected_text(format! {"{:?}", self.rules.data.first_player_role})
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut self.rules.data.first_player_role,
-                    PlayerRole::Maker,
-                    "Maker",
-                );
-                ui.selectable_value(
-                    &mut self.rules.data.first_player_role,
-                    PlayerRole::Breaker,
-                    "Breaker",
-                );
-                ui.selectable_value(
-                    &mut self.rules.data.first_player_role,
-                    PlayerRole::Avoider,
-                    "Avoider",
-                );
-                ui.selectable_value(
-                    &mut self.rules.data.first_player_role,
-                    PlayerRole::Enforcer,
-                    "Enforcer",
-                );
-            });
+        self.show_level_options(ui);
+        ui.group(|ui| {
+            egui::ComboBox::from_label("First Player")
+                .selected_text(format! {"{:?}", self.rules.data.first_player_role})
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.rules.data.first_player_role,
+                        PlayerRole::Maker,
+                        "Maker",
+                    );
+                    ui.selectable_value(
+                        &mut self.rules.data.first_player_role,
+                        PlayerRole::Breaker,
+                        "Breaker",
+                    );
+                    ui.selectable_value(
+                        &mut self.rules.data.first_player_role,
+                        PlayerRole::Avoider,
+                        "Avoider",
+                    );
+                    ui.selectable_value(
+                        &mut self.rules.data.first_player_role,
+                        PlayerRole::Enforcer,
+                        "Enforcer",
+                    );
+                });
 
-        egui::ComboBox::from_label("Second Player")
-            .selected_text(format! {"{:?}", self.rules.data.second_player_role})
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut self.rules.data.second_player_role,
-                    PlayerRole::Maker,
-                    "Maker",
-                );
-                ui.selectable_value(
-                    &mut self.rules.data.second_player_role,
-                    PlayerRole::Breaker,
-                    "Breaker",
-                );
-                ui.selectable_value(
-                    &mut self.rules.data.second_player_role,
-                    PlayerRole::Avoider,
-                    "Avoider",
-                );
-                ui.selectable_value(
-                    &mut self.rules.data.second_player_role,
-                    PlayerRole::Enforcer,
-                    "Enforcer",
-                );
-            });
-
-        if ui.button("Poset").clicked() {
-            self.current_level = EditorLevel::Poset;
-        }
-        if ui.button("Config").clicked() {
-            self.current_level = EditorLevel::Config;
-        }
+            egui::ComboBox::from_label("Second Player")
+                .selected_text(format! {"{:?}", self.rules.data.second_player_role})
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.rules.data.second_player_role,
+                        PlayerRole::Maker,
+                        "Maker",
+                    );
+                    ui.selectable_value(
+                        &mut self.rules.data.second_player_role,
+                        PlayerRole::Breaker,
+                        "Breaker",
+                    );
+                    ui.selectable_value(
+                        &mut self.rules.data.second_player_role,
+                        PlayerRole::Avoider,
+                        "Avoider",
+                    );
+                    ui.selectable_value(
+                        &mut self.rules.data.second_player_role,
+                        PlayerRole::Enforcer,
+                        "Enforcer",
+                    );
+                });
+        });
     }
 
     pub fn show_poset_layout_config(&mut self, ui: &mut egui::Ui) {
@@ -381,8 +417,10 @@ impl EditorState {
                     node_shape,
                     ..
                 } => {
-                    ui.selectable_value(orientation, HexOrientation::PointyTop, "Pointy top");
-                    ui.selectable_value(orientation, HexOrientation::FlatTop, "Flat top");
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(orientation, HexOrientation::PointyTop, "Pointy top");
+                        ui.selectable_value(orientation, HexOrientation::FlatTop, "Flat top");
+                    });
                     match node_shape {
                         NodeShape::Hexagon {
                             orientation: shape_orientation,
@@ -396,8 +434,14 @@ impl EditorState {
                     node_shape,
                     ..
                 } => {
-                    ui.selectable_value(orientation, SquareOrientation::PointyTop, "Pointy top");
-                    ui.selectable_value(orientation, SquareOrientation::FlatTop, "Flat top");
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(
+                            orientation,
+                            SquareOrientation::PointyTop,
+                            "Pointy top",
+                        );
+                        ui.selectable_value(orientation, SquareOrientation::FlatTop, "Flat top");
+                    });
                     match node_shape {
                         NodeShape::Square {
                             orientation: shape_orientation,
@@ -440,7 +484,7 @@ impl EditorState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EditorLevel {
     Poset,
-    Config,
+    Evaluator,
     Rules,
 }
 
@@ -448,7 +492,7 @@ impl std::fmt::Display for EditorLevel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let name = match self {
             EditorLevel::Poset => String::from("Poset"),
-            EditorLevel::Config => String::from("Pattern Evaluator Config"),
+            EditorLevel::Evaluator => String::from("Pattern Evaluator"),
             EditorLevel::Rules => String::from("Game Rules"),
         };
         write!(f, "{}", name)
