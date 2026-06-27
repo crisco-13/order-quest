@@ -8,8 +8,11 @@ use poset_game::{
 
 use crate::{
     board_renderer::{
-        BoardPosition, BoardRenderer, CanvasPos, HexOrientation, NodePainter, NodeShape,
-        PosetLayout, SquareOrientation, WithLayout, canvas_position_available,
+        BASE_NODE_OUTLINE_COLOR, BoardPosition, BoardRenderer, CanvasPos, EvaluatorOverlay,
+        HexOrientation, NODE_OUTLINE_WIDTH, NodePainter, NodeShape, PLAYER_ONE_TERMINAL_NODE_COLOR,
+        PLAYER_TWO_TERMINAL_NODE_COLOR, PosetInteraction, PosetLayout, ScreenPos,
+        SquareOrientation, WithLayout, canvas_position_available, canvas_to_screen,
+        paint_cover_edge, paint_neighbor_edge,
     },
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
     storage::{
@@ -41,6 +44,8 @@ impl EditorState {
         });
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
+            let viewport_origin = ui.min_rect().min;
+
             let evaluator_overlay = self
                 .rules
                 .data
@@ -56,6 +61,17 @@ impl EditorState {
                 &self.rules.poset_layout,
                 evaluator_overlay.as_ref(),
                 &node_painter,
+            );
+
+            self.edit_mode.paint_edit_mode(
+                ui,
+                &interaction,
+                &self.rules.poset_layout,
+                viewport_origin,
+                self.renderer.zoom,
+                self.renderer.pan,
+                &node_painter,
+                evaluator_overlay.as_ref(),
             );
 
             if let Some(node_clicked) = interaction.clicked_node {
@@ -568,6 +584,121 @@ impl EditMode {
 
         NodePainter::new(hovered_node, selected, claimed, source_node, winning_set)
     }
+
+    fn paint_edit_mode(
+        &self,
+        ui: &mut egui::Ui,
+        interaction: &PosetInteraction,
+        layout: &PosetLayout,
+        viewport_origin: ScreenPos,
+        zoom: f32,
+        pan: Vec2,
+        node_painter: &NodePainter,
+        overlay: Option<&EvaluatorOverlay>,
+    ) {
+        let painter = ui.painter();
+
+        match self {
+            EditMode::PlaceNode => {
+                if let Some(canvas_pos) = interaction.hovered_canvas {
+                    let board_pos = &next_board_pos_from_indices(
+                        layout.board_positions().map(|pos| pos.index()).collect(),
+                    );
+                    let center = canvas_to_screen(canvas_pos, viewport_origin, zoom, pan);
+                    node_painter.paint(
+                        painter,
+                        center,
+                        board_pos,
+                        layout.node_shape(),
+                        zoom,
+                        overlay,
+                    );
+                }
+            }
+            EditMode::MoveNode { moving_node } => {
+                if let Some(node) = moving_node
+                    && let Some(canvas_pos) = interaction.hovered_canvas
+                {
+                    ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grabbing);
+
+                    let center = canvas_to_screen(canvas_pos, viewport_origin, zoom, pan);
+                    node_painter.paint(painter, center, node, layout.node_shape(), zoom, overlay);
+                } else {
+                    ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grab);
+                }
+            }
+            EditMode::AddCoverEdge { pending_source } => {
+                if let Some(canvas_pos) = interaction.hovered_canvas
+                    && let Some(node) = pending_source
+                    && let Some(source_screen_pos) =
+                        layout.get_screen_pos(node, viewport_origin, zoom, pan)
+                {
+                    let hovered_screen_pos =
+                        canvas_to_screen(canvas_pos, viewport_origin, zoom, pan);
+                    paint_cover_edge(
+                        painter,
+                        source_screen_pos,
+                        hovered_screen_pos,
+                        layout.node_shape().screen_size(zoom),
+                    );
+                }
+            }
+            EditMode::Delete => {
+                if let Some(node) = interaction.hovered_node
+                    && let Some(screen_pos) =
+                        layout.get_screen_pos(&node, viewport_origin, zoom, pan)
+                {
+                    ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::NotAllowed);
+
+                    let cross_size = layout.node_shape().screen_size(zoom) / 2.0;
+
+                    let p0 = screen_pos + Vec2::from((-cross_size, -cross_size));
+                    let p1 = screen_pos + Vec2::from((cross_size, cross_size));
+                    let p2 = screen_pos + Vec2::from((-cross_size, cross_size));
+                    let p3 = screen_pos + Vec2::from((cross_size, -cross_size));
+
+                    painter.line_segment([p0, p1], egui::Stroke::new(2.0, egui::Color32::RED));
+                    painter.line_segment([p2, p3], egui::Stroke::new(2.0, egui::Color32::RED));
+                }
+            }
+            EditMode::DefineWinningSet { .. } => {}
+            EditMode::AssignTerminalNode { player_id } => {
+                if let Some(canvas_pos) = interaction.hovered_canvas {
+                    let potential_node = layout.node_shape();
+                    let center = canvas_to_screen(canvas_pos, viewport_origin, zoom, pan);
+                    let color = if player_id.is_first() {
+                        PLAYER_ONE_TERMINAL_NODE_COLOR.gamma_multiply(0.5)
+                    } else {
+                        PLAYER_TWO_TERMINAL_NODE_COLOR.gamma_multiply(0.5)
+                    };
+                    let stroke = if canvas_position_available(canvas_pos, layout) {
+                        egui::Stroke::new(
+                            NODE_OUTLINE_WIDTH,
+                            BASE_NODE_OUTLINE_COLOR.gamma_multiply(0.5),
+                        )
+                    } else {
+                        egui::Stroke::new(
+                            NODE_OUTLINE_WIDTH,
+                            egui::Color32::RED.gamma_multiply(0.5),
+                        )
+                    };
+                    potential_node.paint(painter, center, color, stroke, zoom);
+                }
+            }
+            EditMode::AddNeighborEdge { pending_source } => {
+                if let Some(canvas_pos) = interaction.hovered_canvas
+                    && let Some(node) = pending_source
+                    && let Some(source_screen_pos) =
+                        layout.get_screen_pos(node, viewport_origin, zoom, pan)
+                {
+                    let hovered_screen_pos =
+                        canvas_to_screen(canvas_pos, viewport_origin, zoom, pan);
+                    paint_neighbor_edge(painter, source_screen_pos, hovered_screen_pos);
+                }
+            }
+            EditMode::Select { .. } => {}
+        }
+    }
 }
 
 impl Default for EditMode {
@@ -581,8 +712,10 @@ impl WithLayout<RulesConfig> {
         let mut board_positions: Vec<_> = self.poset_layout.board_positions().collect();
         board_positions.sort_unstable_by_key(|pos| pos.index());
         let board_pos = next_board_pos_from_indices(
-            self.poset_layout
-                .board_positions()
+            self.data
+                .board
+                .poset
+                .elements()
                 .map(|pos| pos.index())
                 .collect(),
         );

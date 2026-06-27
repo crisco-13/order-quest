@@ -14,28 +14,29 @@ use poset_game::{
 };
 use serde::{Deserialize, Serialize};
 
-const BASE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 128, 128, 60);
-const NODE_INDEX_COLOR: Color32 = Color32::WHITE;
-const COVER_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 192, 128, 192);
-const NEIGHBOR_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(255, 165, 0, 200);
+pub const COVER_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 192, 128, 192);
+pub const NEIGHBOR_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(255, 165, 0, 200);
 
+pub const NODE_INDEX_COLOR: Color32 = Color32::WHITE;
+
+pub const BASE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 128, 128, 60);
 const HOVERED_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(50, 190, 50, 40);
 const SELECTED_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(180, 150, 30, 120);
 const PLAYER_ONE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(200, 30, 30, 192);
 const PLAYER_TWO_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(30, 30, 200, 192);
-const PLAYER_ONE_TERMINAL_NODE_COLOR: Color32 =
+pub const PLAYER_ONE_TERMINAL_NODE_COLOR: Color32 =
     Color32::from_rgba_unmultiplied_const(220, 50, 50, 255);
-const PLAYER_TWO_TERMINAL_NODE_COLOR: Color32 =
+pub const PLAYER_TWO_TERMINAL_NODE_COLOR: Color32 =
     Color32::from_rgba_unmultiplied_const(50, 50, 220, 255);
 
-const BASE_NODE_OUTLINE_COLOR: Color32 = Color32::WHITE;
+pub const BASE_NODE_OUTLINE_COLOR: Color32 = Color32::WHITE;
 const SOURCE_NODE_OUTLINE_COLOR: Color32 = Color32::DARK_RED;
 const WINNING_SET_NODE_OUTLINE_COLOR: Color32 =
     Color32::from_rgba_unmultiplied_const(200, 200, 255, 255);
 
-const NODE_OUTLINE_WIDTH: f32 = 3.0;
-const COVER_EDGE_WIDTH: f32 = 5.0;
-const NEIGHBOR_EDGE_WIDTH: f32 = 2.0;
+pub const NODE_OUTLINE_WIDTH: f32 = 3.0;
+pub const COVER_EDGE_WIDTH: f32 = 5.0;
+pub const NEIGHBOR_EDGE_WIDTH: f32 = 2.0;
 
 pub type ScreenPos = Pos2;
 pub type BoardPosition = board::Position;
@@ -983,6 +984,10 @@ impl BoardRenderer {
             poset_interaction.clicked_node = Some(interacted_node.unwrap())
         }
 
+        poset_interaction.hovered_canvas = response
+            .hover_pos()
+            .map(|spos| screen_to_canvas(spos, viewport_origin, self.zoom, self.pan));
+
         poset_interaction
     }
 
@@ -1241,6 +1246,7 @@ pub fn canvas_position_available(canvas_pos: CanvasPos, layout: &PosetLayout) ->
 pub struct PosetInteraction {
     pub hovered_node: Option<BoardPosition>,
     pub clicked_node: Option<BoardPosition>,
+    pub hovered_canvas: Option<CanvasPos>,
     pub clicked_canvas: Option<CanvasPos>,
     pub dragged_node: Option<(BoardPosition, Vec2)>,
 }
