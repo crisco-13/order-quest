@@ -715,10 +715,8 @@ impl WithLayout<RulesConfig> {
         let mut board_positions: Vec<_> = self.poset_layout.board_positions().collect();
         board_positions.sort_unstable_by_key(|pos| pos.index());
         let board_pos = next_board_pos_from_indices(
-            self.data
-                .board
-                .poset
-                .elements()
+            self.poset_layout
+                .board_positions()
                 .map(|pos| pos.index())
                 .collect(),
         );
