@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use poset_game::{
     examples::{hex, mnk},
     game::rules::PlayerRole,
@@ -7,7 +5,7 @@ use poset_game::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    board_renderer::{Poset, PosetLayout, WithLayout},
+    board_renderer::poset_layout::{Poset, PosetLayout, WithLayout},
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
 };
 

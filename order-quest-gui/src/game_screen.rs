@@ -13,8 +13,8 @@ use std::{collections::HashMap, sync::mpsc};
 
 use crate::{
     board_renderer::{
-        BoardPosition, BoardRenderer, EvaluatorOverlay, ExplicitSetsHighlight, NodePainter, Poset,
-        PosetLayout, WithLayout,
+        BoardRenderer, EvaluatorOverlay, ExplicitSetsHighlight, NodePainter,
+        poset_layout::{BoardPosition, Poset, PosetLayout, WithLayout},
     },
     editor_screen::EditorState,
     players::{

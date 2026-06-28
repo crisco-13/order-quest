@@ -45,8 +45,8 @@ pub mod persistence {
     use serde::Deserialize;
 
     use crate::{
-        board_renderer::WithLayout, game_screen::RulesConfig, game_selector_screen::BoardGenerator,
-        storage::contents::FileName,
+        board_renderer::poset_layout::WithLayout, game_screen::RulesConfig,
+        game_selector_screen::BoardGenerator, storage::contents::FileName,
     };
 
     use super::*;

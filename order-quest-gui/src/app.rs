@@ -2,7 +2,7 @@ use anyhow::anyhow;
 use egui::{Layout, RichText};
 
 use crate::{
-    board_renderer::WithLayout,
+    board_renderer::poset_layout::WithLayout,
     editor_screen::EditorState,
     game_screen::{GameScreenState, RulesConfig},
     game_selector_screen::GameSelectorState,

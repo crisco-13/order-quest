@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
-    board_renderer::{Poset, WithLayout},
+    board_renderer::poset_layout::{Poset, WithLayout},
     game_screen::{BoardConfig, RulesConfig},
 };
 

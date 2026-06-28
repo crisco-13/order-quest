@@ -9,7 +9,7 @@ use poset_game::{
     pattern::{explicit_sets::ExplicitSets, fixed_connection::FixedConnection},
 };
 
-use crate::{board_renderer::BoardPosition, game_screen::ActiveGame};
+use crate::{board_renderer::poset_layout::BoardPosition, game_screen::ActiveGame};
 
 #[derive(Default, Debug)]
 pub enum PlayerController {

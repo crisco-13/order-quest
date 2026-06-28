@@ -8,11 +8,12 @@ use poset_game::{
 
 use crate::{
     board_renderer::{
-        BASE_NODE_OUTLINE_COLOR, BoardPosition, BoardRenderer, CanvasPos, EvaluatorOverlay,
-        HexOrientation, NODE_OUTLINE_WIDTH, NodePainter, NodeShape, PLAYER_ONE_TERMINAL_NODE_COLOR,
-        PLAYER_TWO_TERMINAL_NODE_COLOR, PosetInteraction, PosetLayout, ScreenPos,
-        SquareOrientation, WithLayout, canvas_position_available, canvas_to_screen,
+        BASE_NODE_OUTLINE_COLOR, BoardRenderer, EvaluatorOverlay, NODE_OUTLINE_WIDTH, NodePainter,
+        PLAYER_ONE_TERMINAL_NODE_COLOR, PLAYER_TWO_TERMINAL_NODE_COLOR, PosetInteraction,
+        coords::{CanvasPos, ScreenPos, canvas_to_screen},
+        node_shape::{HexOrientation, NodeShape, SquareOrientation},
         paint_cover_edge, paint_neighbor_edge,
+        poset_layout::{BoardPosition, PosetLayout, WithLayout},
     },
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
     storage::{
@@ -130,20 +131,32 @@ impl EditorState {
             if let Some(canvas_pos) = interaction.clicked_canvas {
                 match &mut self.edit_mode {
                     EditMode::PlaceNode => {
-                        if canvas_position_available(canvas_pos, &self.rules.poset_layout) {
+                        if self
+                            .rules
+                            .poset_layout
+                            .canvas_position_available(canvas_pos)
+                        {
                             self.rules.add_node(canvas_pos)
                         }
                     }
                     EditMode::MoveNode { moving_node } => {
                         if let Some(node) = moving_node {
-                            if canvas_position_available(canvas_pos, &self.rules.poset_layout) {
+                            if self
+                                .rules
+                                .poset_layout
+                                .canvas_position_available(canvas_pos)
+                            {
                                 self.rules.place_node_in_layout(*node, canvas_pos);
                                 *moving_node = None;
                             }
                         }
                     }
                     EditMode::AssignTerminalNode { player_id } => {
-                        if canvas_position_available(canvas_pos, &self.rules.poset_layout) {
+                        if self
+                            .rules
+                            .poset_layout
+                            .canvas_position_available(canvas_pos)
+                        {
                             self.rules.assign_terminal_node(canvas_pos, *player_id);
                         }
                     }
@@ -661,7 +674,7 @@ impl EditMode {
                     } else {
                         PLAYER_TWO_TERMINAL_NODE_COLOR.gamma_multiply(0.5)
                     };
-                    let stroke = if canvas_position_available(canvas_pos, layout) {
+                    let stroke = if layout.canvas_position_available(canvas_pos) {
                         egui::Stroke::new(
                             NODE_OUTLINE_WIDTH,
                             BASE_NODE_OUTLINE_COLOR.gamma_multiply(0.5),
