@@ -16,10 +16,7 @@ use crate::{
         poset_layout::{BoardPosition, PosetLayout, WithLayout},
     },
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
-    storage::{
-        self,
-        contents::{ContentLevel, DialogRequest, SaveLoadMenu},
-    },
+    storage::contents::{ContentLevel, DialogRequest, SaveLoadMenu},
 };
 
 #[derive(Debug, Default, Clone)]
@@ -782,11 +779,6 @@ impl WithLayout<RulesConfig> {
                 self.poset_layout.set_canvas_pos(board_pos, canvas_pos);
             }
         }
-    }
-
-    pub fn load_from_filename(filename: &storage::contents::FileName) -> anyhow::Result<Self> {
-        crate::storage::contents::FileType::new(crate::storage::contents::ContentLevel::Rules, true)
-            .load_file(filename)
     }
 }
 

@@ -591,4 +591,8 @@ impl WithLayout<RulesConfig> {
             vec![],
         )
     }
+
+    pub fn load_from_filename(filename: &FileName) -> anyhow::Result<Self> {
+        FileType::new(ContentLevel::Rules, true).load_file(filename)
+    }
 }
