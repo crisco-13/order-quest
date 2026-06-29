@@ -9,17 +9,18 @@ use poset_game::{
     },
 };
 use serde::{Deserialize, Serialize};
+use std::sync::mpsc::Receiver;
 use std::{collections::HashMap, sync::mpsc};
 
 use crate::{
     board_renderer::{
-        BoardRenderer, EvaluatorOverlay, ExplicitSetsHighlight, NodePainter,
+        BoardRenderer, EvaluatorOverlay, ExplicitSetsHighlight, NodePainter, PosetInteraction,
         poset_layout::{BoardPosition, Poset, PosetLayout, WithLayout},
     },
     editor_screen::EditorState,
     players::{
-        AgentType, AiConfig, AiState, ControllerSelectionState, HeuristicConfig, PlayerController,
-        PlayerControllerConfig,
+        AgentType, AiConfig, ControllerKind, ControllerSelectionState, HeuristicConfig,
+        PlayerController, PlayerControllerConfig,
     },
     storage::persistence::AppState,
 };
@@ -46,122 +47,42 @@ impl GameScreenState {
         }
 
         if !self.controller_selection.is_complete {
-            egui::Modal::new("controller".into()).show(ui.ctx(), |ui| {
-                let [first_player, second_player] = self.active_game.player_ids();
-                ui.label("First Player:");
-                self.show_player_config_ui(ui, first_player);
-                ui.separator();
-                ui.label("Second Player:");
-                self.show_player_config_ui(ui, second_player);
-                if ui
-                    .add_enabled(
-                        self.controller_selection.are_both_selected(),
-                        egui::Button::new("Set controllers"),
-                    )
-                    .clicked()
-                {
-                    self.controller_selection.is_complete = true;
-                    self.apply_controller_configs();
-                    self.ai_state = Some(AiState::Idle);
-                }
-            });
+            self.show_controller_selection(ui);
         }
 
-        match self.active_game.current_player_id() {
-            Some(player) => {
-                if let Some(PlayerController::Agent(agent_opt)) = self.controllers.get_mut(&player)
-                    && matches!(self.ai_state, Some(AiState::Idle))
+        let interaction = self.show_board(ui);
+
+        if let Err(e) = self.process_move(ui, &interaction) {
+            self.last_error = Some(e.to_string());
+        }
+    }
+
+    fn show_controller_selection(&mut self, ui: &mut egui::Ui) {
+        egui::Modal::new("controller".into()).show(ui.ctx(), |ui| {
+            let [first_player, second_player] = self.active_game.player_ids();
+            ui.label("First Player:");
+            self.show_player_config_ui(ui, first_player);
+            ui.separator();
+            ui.label("Second Player:");
+            self.show_player_config_ui(ui, second_player);
+            if ui
+                .add_enabled(
+                    self.controller_selection.are_both_selected(),
+                    egui::Button::new("Set controllers"),
+                )
+                .clicked()
+            {
+                self.controller_selection.is_complete = true;
+                self.apply_controller_configs();
+                if self
+                    .controllers
+                    .values()
+                    .any(|pc| matches!(pc, PlayerController::Agent(_)))
                 {
-                    if let Some(mut agent) = agent_opt.take() {
-                        let (tx, rx) = mpsc::channel();
-
-                        let game = self.active_game.snapshot();
-                        std::thread::spawn(move || {
-                            let pos = agent
-                                .select_move(&game)
-                                .expect("agent type and game evaluator should match");
-                            let _ = tx.send((pos, agent));
-                        });
-
-                        self.ai_state = Some(AiState::Thinking(rx));
-                    }
+                    self.ai_state = Some(AiState::Idle);
                 }
             }
-
-            None => self.ai_state = None,
-        }
-
-        let active_game = &self.active_game;
-        let evaluator_overlay = match active_game {
-            ActiveGame::ExplicitSets(game) => EvaluatorOverlay::ExplicitSets {
-                winning_sets: &game.evaluator().as_vec(),
-                highlight_mode: crate::board_renderer::ExplicitSetsHighlight::HoveredNode,
-            },
-            ActiveGame::FixedConnection(game) => EvaluatorOverlay::FixedConnection {
-                terminal_nodes: game.evaluator().terminal_nodes(),
-                neighbor_edges: &game.evaluator().neighbor_edges(),
-                show_neighbor_edges: false,
-            },
-        };
-
-        let node_painter = active_game.new_node_painter(self.renderer.hovered_node);
-
-        let interaction = self.renderer.show(
-            ui,
-            &self.active_game.poset(),
-            &self.poset_layout,
-            Some(&evaluator_overlay),
-            &node_painter,
-        );
-
-        match &self.ai_state {
-            Some(AiState::Thinking(rx)) => match rx.try_recv() {
-                Ok((chosen_pos, returned_agent)) => {
-                    let _ = self
-                        .active_game
-                        .apply_move(self.active_game.current_player().unwrap(), chosen_pos);
-
-                    for player in self.active_game.player_ids() {
-                        if let Some(PlayerController::Agent(slot)) =
-                            self.controllers.get_mut(&player)
-                        {
-                            if slot.is_none() {
-                                *slot = Some(returned_agent);
-                                break;
-                            }
-                        }
-                    }
-
-                    self.ai_state = Some(AiState::Idle);
-                    ui.request_repaint();
-                }
-                Err(mpsc::TryRecvError::Empty) => {
-                    egui::CentralPanel::default().show_inside(ui, |ui| {
-                        ui.spinner();
-                        ui.label("AI is thinking...");
-                    });
-
-                    egui::Window::new("AI Status").show(ui.ctx(), |ui| {
-                        ui.spinner();
-                        ui.label("AI is thinking...");
-                    });
-                    ui.request_repaint();
-                    return;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.ai_state = Some(AiState::Idle);
-                }
-            },
-            _ => {
-                if let Some(node_clicked) = interaction.clicked_node {
-                    if let Some(current_player) = active_game.current_player() {
-                        if let Err(e) = self.active_game.apply_move(current_player, node_clicked) {
-                            self.last_error = Some(e.to_string());
-                        }
-                    }
-                }
-            }
-        }
+        });
     }
 
     fn show_player_config_ui(&mut self, ui: &mut egui::Ui, player_id: PlayerId) {
@@ -292,6 +213,128 @@ impl GameScreenState {
                 }
             });
         });
+    }
+
+    fn show_board(&mut self, ui: &mut egui::Ui) -> PosetInteraction {
+        let active_game = &self.active_game;
+        let evaluator_overlay = match active_game {
+            ActiveGame::ExplicitSets(game) => EvaluatorOverlay::ExplicitSets {
+                winning_sets: &game.evaluator().as_vec(),
+                highlight_mode: crate::board_renderer::ExplicitSetsHighlight::HoveredNode,
+            },
+            ActiveGame::FixedConnection(game) => EvaluatorOverlay::FixedConnection {
+                terminal_nodes: game.evaluator().terminal_nodes(),
+                neighbor_edges: &game.evaluator().neighbor_edges(),
+                show_neighbor_edges: false,
+            },
+        };
+
+        let node_painter = active_game.new_node_painter(self.renderer.hovered_node);
+        self.renderer.show(
+            ui,
+            &self.active_game.poset(),
+            &self.poset_layout,
+            Some(&evaluator_overlay),
+            &node_painter,
+        )
+    }
+
+    fn process_move(
+        &mut self,
+        ui: &mut egui::Ui,
+        interaction: &PosetInteraction,
+    ) -> anyhow::Result<()> {
+        let Some(current_player) = self.active_game.current_player() else {
+            return Ok(());
+        };
+
+        let controller_kind = match self.controllers.get(&current_player.id()) {
+            Some(PlayerController::Human) => ControllerKind::Human,
+            Some(PlayerController::Agent(_)) => ControllerKind::Agent,
+            None => ControllerKind::Missing,
+        };
+
+        match controller_kind {
+            ControllerKind::Human => {
+                if let Some(node_clicked) = interaction.clicked_node {
+                    let result = self.active_game.apply_move(current_player, node_clicked)?;
+                    if result.is_some() {
+                        self.ai_state = Some(AiState::Paused);
+                    }
+                }
+                Ok(())
+            }
+            ControllerKind::Agent => self.tick_ai(ui, current_player),
+            ControllerKind::Missing => {
+                anyhow::bail!("current player's controller is not set up")
+            }
+        }
+    }
+
+    fn tick_ai(&mut self, ui: &mut egui::Ui, player: Player) -> anyhow::Result<()> {
+        let controller = self.controllers.get_mut(&player.id());
+        match &self.ai_state {
+            Some(state) => match state {
+                AiState::Idle => {
+                    let Some(PlayerController::Agent(agent_opt)) = controller else {
+                        anyhow::bail!("can't tick AI for non-AI controller")
+                    };
+                    if let Some(mut agent) = agent_opt.take() {
+                        let (tx, rx) = mpsc::channel();
+
+                        let game = self.active_game.snapshot();
+                        std::thread::spawn(move || {
+                            let pos = agent
+                                .select_move(&game)
+                                .expect("agent type and game evaluator should match");
+                            let _ = tx.send((pos, agent));
+                        });
+
+                        self.ai_state = Some(AiState::Thinking(rx));
+                        Ok(())
+                    } else {
+                        anyhow::bail!("AI controller in idle state should contain an agent")
+                    }
+                }
+                AiState::Thinking(rx) => match rx.try_recv() {
+                    Ok((chosen_pos, returned_agent)) => {
+                        let result = self.active_game.apply_move(player, chosen_pos)?;
+                        if result.is_some() {
+                            self.ai_state = Some(AiState::Paused);
+                        } else {
+                            self.ai_state = Some(AiState::Idle);
+                        }
+
+                        if let Some(PlayerController::Agent(slot)) = controller
+                            && slot.is_none()
+                        {
+                            *slot = Some(returned_agent);
+                        }
+
+                        ui.request_repaint();
+                        Ok(())
+                    }
+                    Err(mpsc::TryRecvError::Empty) => {
+                        egui::Window::new("AI Status").show(ui.ctx(), |ui| {
+                            ui.spinner();
+                            ui.label("AI is thinking...");
+                        });
+                        ui.request_repaint();
+                        Ok(())
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        self.ai_state = Some(AiState::Idle);
+                        Ok(())
+                    }
+                },
+                _ => Ok(()),
+            },
+            None => {
+                anyhow::bail!(
+                    "AI state should be initialized if current player's controller is an agent"
+                )
+            }
+        }
     }
 
     fn apply_controller_configs(&mut self) {
@@ -572,4 +615,12 @@ impl Default for EvaluatorConfig {
     fn default() -> Self {
         Self::ExplicitSets(vec![])
     }
+}
+
+#[derive(Debug, Default)]
+pub enum AiState {
+    #[default]
+    Paused,
+    Idle,
+    Thinking(Receiver<(BoardPosition, AgentType)>),
 }

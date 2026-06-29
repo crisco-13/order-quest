@@ -1,5 +1,3 @@
-use std::sync::mpsc::Receiver;
-
 use poset_game::{
     agents::{
         Agent, heuristics::explicit_sets::ExplicitSetsWeightedFeatures, minimax::MinimaxAgent,
@@ -16,6 +14,14 @@ pub enum PlayerController {
     #[default]
     Human,
     Agent(Option<AgentType>),
+}
+
+#[derive(Default, Debug)]
+pub enum ControllerKind {
+    #[default]
+    Human,
+    Agent,
+    Missing,
 }
 
 pub enum AgentType {
@@ -50,13 +56,6 @@ impl AgentType {
             ActiveGame::FixedConnection(_) => AgentType::FixedConnection(Box::new(RandomAgent)),
         }
     }
-}
-
-#[derive(Debug, Default)]
-pub enum AiState {
-    #[default]
-    Idle,
-    Thinking(Receiver<(BoardPosition, AgentType)>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -4,9 +4,8 @@ use egui::{Layout, RichText};
 use crate::{
     board_renderer::poset_layout::WithLayout,
     editor_screen::EditorState,
-    game_screen::{GameScreenState, RulesConfig},
+    game_screen::{AiState, GameScreenState, RulesConfig},
     game_selector_screen::GameSelectorState,
-    players::AiState,
     storage::persistence::AppState,
 };
 
@@ -241,7 +240,9 @@ impl GameApp {
                     }
 
                     if ui.button("Restart Game").clicked() {
-                        self.game_state.ai_state = Some(AiState::Idle);
+                        if self.game_state.ai_state.is_some() {
+                            self.game_state.ai_state = Some(AiState::Idle);
+                        }
                         game.reset();
                     }
 
