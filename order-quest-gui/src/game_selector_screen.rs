@@ -1,12 +1,13 @@
 use poset_game::{
     examples::{hex, mnk},
-    game::rules::PlayerRole,
+    game::rules::{PlayerId, PlayerRole},
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
     board_renderer::poset_layout::{Poset, PosetLayout, WithLayout},
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
+    players::show_player_role_combobox,
 };
 
 #[derive(Default, Clone)]
@@ -16,9 +17,8 @@ pub struct GameSelectorState {
     pub poset: Option<WithLayout<Poset>>,
     pub evaluator: Option<EvaluatorConfig>,
     pub board_generator: Option<BoardGenerator>,
-    pub first_player_role: Option<PlayerRole>,
-    pub second_player_role: Option<PlayerRole>,
-    pub modal_open: bool,
+    pub first_player_role: PlayerRole,
+    pub second_player_role: PlayerRole,
     pub last_error: Option<String>,
 }
 
@@ -52,85 +52,17 @@ impl GameSelectorState {
                 let max_k = *m.min(n);
                 ui.add(egui::DragValue::new(k).range(2..=max_k));
                 ui.checkbox(gravity, "gravity");
-
-                ui.horizontal(|ui| {
-                    if ui.button("Set").clicked() {
-                        self.modal_open = false;
-                    };
-                    if ui.button("Cancel").clicked() {
-                        self.modal_open = false;
-                    };
-                });
             }
 
             Some(BoardGenerator::Hex { size }) => {
                 ui.heading("Generate hex game");
                 ui.add(egui::DragValue::new(size).range(3..=25));
-                ui.horizontal(|ui| {
-                    if ui.button("Set").clicked() {
-                        self.modal_open = false;
-                    };
-                    if ui.button("Cancel").clicked() {
-                        self.modal_open = false;
-                    };
-                });
             }
             None => {}
         }
 
-        egui::ComboBox::from_label("First Player")
-            .selected_text(
-                format! {"{}", self.first_player_role.map_or("".to_string(), |p| p.to_string())},
-            )
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut self.first_player_role,
-                    Some(PlayerRole::Maker),
-                    "Maker",
-                );
-                ui.selectable_value(
-                    &mut self.first_player_role,
-                    Some(PlayerRole::Breaker),
-                    "Breaker",
-                );
-                ui.selectable_value(
-                    &mut self.first_player_role,
-                    Some(PlayerRole::Avoider),
-                    "Avoider",
-                );
-                ui.selectable_value(
-                    &mut self.first_player_role,
-                    Some(PlayerRole::Enforcer),
-                    "Enforcer",
-                );
-            });
-
-        egui::ComboBox::from_label("Second Player")
-            .selected_text(
-                format! {"{}", self.second_player_role.map_or("".to_string(), |p| p.to_string())},
-            )
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut self.second_player_role,
-                    Some(PlayerRole::Maker),
-                    "Maker",
-                );
-                ui.selectable_value(
-                    &mut self.second_player_role,
-                    Some(PlayerRole::Breaker),
-                    "Breaker",
-                );
-                ui.selectable_value(
-                    &mut self.second_player_role,
-                    Some(PlayerRole::Avoider),
-                    "Avoider",
-                );
-                ui.selectable_value(
-                    &mut self.second_player_role,
-                    Some(PlayerRole::Enforcer),
-                    "Enforcer",
-                );
-            });
+        show_player_role_combobox(ui, PlayerId::first_id(), &mut self.first_player_role);
+        show_player_role_combobox(ui, PlayerId::second_id(), &mut self.second_player_role);
     }
 }
 
@@ -159,17 +91,11 @@ impl TryFrom<GameSelectorState> for WithLayout<RulesConfig> {
                 anyhow::bail!("failed to start a game because there is no way to create a board")
             };
 
-            let (Some(first_player_role), Some(second_player_role)) =
-                (selector.first_player_role, selector.second_player_role)
-            else {
-                anyhow::bail!("failed to start a game because the player roles are not set")
-            };
-
             (
                 RulesConfig {
                     board: layout_board.data,
-                    first_player_role,
-                    second_player_role,
+                    first_player_role: selector.first_player_role,
+                    second_player_role: selector.second_player_role,
                 },
                 layout_board.poset_layout,
             )

@@ -16,6 +16,7 @@ use crate::{
         poset_layout::{BoardPosition, PosetLayout, WithLayout},
     },
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
+    players::show_player_role_combobox,
     storage::contents::{ContentLevel, DialogRequest, SaveLoadMenu},
 };
 
@@ -338,55 +339,16 @@ impl EditorState {
     fn show_rules_level_tools(&mut self, ui: &mut egui::Ui) {
         self.show_level_options(ui);
         ui.group(|ui| {
-            egui::ComboBox::from_label("First Player")
-                .selected_text(format! {"{:?}", self.rules.data.first_player_role})
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut self.rules.data.first_player_role,
-                        PlayerRole::Maker,
-                        "Maker",
-                    );
-                    ui.selectable_value(
-                        &mut self.rules.data.first_player_role,
-                        PlayerRole::Breaker,
-                        "Breaker",
-                    );
-                    ui.selectable_value(
-                        &mut self.rules.data.first_player_role,
-                        PlayerRole::Avoider,
-                        "Avoider",
-                    );
-                    ui.selectable_value(
-                        &mut self.rules.data.first_player_role,
-                        PlayerRole::Enforcer,
-                        "Enforcer",
-                    );
-                });
-
-            egui::ComboBox::from_label("Second Player")
-                .selected_text(format! {"{:?}", self.rules.data.second_player_role})
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut self.rules.data.second_player_role,
-                        PlayerRole::Maker,
-                        "Maker",
-                    );
-                    ui.selectable_value(
-                        &mut self.rules.data.second_player_role,
-                        PlayerRole::Breaker,
-                        "Breaker",
-                    );
-                    ui.selectable_value(
-                        &mut self.rules.data.second_player_role,
-                        PlayerRole::Avoider,
-                        "Avoider",
-                    );
-                    ui.selectable_value(
-                        &mut self.rules.data.second_player_role,
-                        PlayerRole::Enforcer,
-                        "Enforcer",
-                    );
-                });
+            show_player_role_combobox(
+                ui,
+                PlayerId::first_id(),
+                &mut self.rules.data.first_player_role,
+            );
+            show_player_role_combobox(
+                ui,
+                PlayerId::second_id(),
+                &mut self.rules.data.second_player_role,
+            );
         });
     }
 

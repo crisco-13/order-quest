@@ -3,7 +3,7 @@ use poset_game::{
         Agent, heuristics::explicit_sets::ExplicitSetsWeightedFeatures, minimax::MinimaxAgent,
         random::RandomAgent,
     },
-    game::rules::PlayerId,
+    game::rules::{PlayerId, PlayerRole},
     pattern::{explicit_sets::ExplicitSets, fixed_connection::FixedConnection},
 };
 
@@ -186,4 +186,27 @@ impl ControllerSelectionState {
             && self.second_player_config.is_some()
             && self.editing_player.is_none()
     }
+}
+
+pub fn show_player_role_combobox(
+    ui: &mut egui::Ui,
+    player_id: PlayerId,
+    player_role: &mut PlayerRole,
+) {
+    let label = if player_id.is_first() {
+        "First Player's Role".to_string()
+    } else if player_id.is_second() {
+        "Second Player's Role".to_string()
+    } else {
+        format!("Player {player_id} Role")
+    };
+
+    egui::ComboBox::from_label(label)
+        .selected_text(format! {"{player_role}"})
+        .show_ui(ui, |ui| {
+            ui.selectable_value(player_role, PlayerRole::Maker, "Maker");
+            ui.selectable_value(player_role, PlayerRole::Breaker, "Breaker");
+            ui.selectable_value(player_role, PlayerRole::Avoider, "Avoider");
+            ui.selectable_value(player_role, PlayerRole::Enforcer, "Enforcer");
+        });
 }
