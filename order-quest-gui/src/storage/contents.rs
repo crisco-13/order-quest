@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
-    board_renderer::poset_layout::{Poset, WithLayout},
+    board_renderer::poset_layout::{Poset, PosetLayout, WithLayout},
     game_screen::{BoardConfig, RulesConfig},
 };
 
@@ -36,6 +36,16 @@ impl ContentLevel {
             ContentLevel::Poset => super::get_project_dirs().data_local_dir().join("posets"),
             ContentLevel::Board => super::get_project_dirs().data_local_dir().join("boards"),
             ContentLevel::Rules => super::get_project_dirs().data_local_dir().join("rules"),
+        }
+    }
+}
+
+impl std::fmt::Display for ContentLevel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ContentLevel::Poset => write!(f, "Poset"),
+            ContentLevel::Board => write!(f, "Board"),
+            ContentLevel::Rules => write!(f, "Rules"),
         }
     }
 }
@@ -489,60 +499,23 @@ impl WithLayout<RulesConfig> {
             description,
             tags,
         };
-        match (file_type.level, file_type.positioned) {
-            (ContentLevel::Poset, true) => {
-                let file = SavedFile::<WithLayout<Poset>> {
-                    version: 1,
-                    metadata,
-                    data: WithLayout {
-                        data: self.data.board.poset,
-                        poset_layout: self.poset_layout,
-                    },
-                };
-                file_type.save_file(&name, &file)
-            }
-            (ContentLevel::Poset, false) => {
-                let file = SavedFile::<Poset> {
-                    version: 1,
-                    metadata,
-                    data: self.data.board.poset,
-                };
-                file_type.save_file(&name, &file)
-            }
-            (ContentLevel::Board, true) => {
-                let file = SavedFile::<WithLayout<BoardConfig>> {
-                    version: 1,
-                    metadata,
-                    data: WithLayout {
-                        data: self.data.board,
-                        poset_layout: self.poset_layout,
-                    },
-                };
-                file_type.save_file(&name, &file)
-            }
-            (ContentLevel::Board, false) => {
-                let file = SavedFile::<BoardConfig> {
-                    version: 1,
-                    metadata,
-                    data: self.data.board,
-                };
-                file_type.save_file(&name, &file)
-            }
-            (ContentLevel::Rules, true) => {
-                let file = SavedFile::<WithLayout<RulesConfig>> {
-                    version: 1,
-                    metadata,
-                    data: self,
-                };
-                file_type.save_file(&name, &file)
-            }
-            (ContentLevel::Rules, false) => {
-                let file = SavedFile::<RulesConfig> {
-                    version: 1,
-                    metadata,
-                    data: self.data,
-                };
-                file_type.save_file(&name, &file)
+        match file_type.level {
+            ContentLevel::Poset => save_content_level(
+                file_type,
+                &name,
+                metadata,
+                self.data.board.poset,
+                self.poset_layout,
+            ),
+            ContentLevel::Board => save_content_level(
+                file_type,
+                &name,
+                metadata,
+                self.data.board,
+                self.poset_layout,
+            ),
+            ContentLevel::Rules => {
+                save_content_level(file_type, &name, metadata, self.data, self.poset_layout)
             }
         }
     }
@@ -594,5 +567,29 @@ impl WithLayout<RulesConfig> {
 
     pub fn load_from_filename(filename: &FileName) -> anyhow::Result<Self> {
         FileType::new(ContentLevel::Rules, true).load_file(filename)
+    }
+}
+
+fn save_content_level<T: Serialize>(
+    file_type: FileType,
+    name: &FileName,
+    metadata: Metadata,
+    data: T,
+    poset_layout: PosetLayout,
+) -> anyhow::Result<()> {
+    if file_type.positioned {
+        let file = SavedFile {
+            version: 1,
+            metadata,
+            data: WithLayout { data, poset_layout },
+        };
+        file_type.save_file(name, &file)
+    } else {
+        let file = SavedFile {
+            version: 1,
+            metadata,
+            data,
+        };
+        file_type.save_file(name, &file)
     }
 }
