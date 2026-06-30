@@ -30,6 +30,7 @@ pub struct GameScreenState {
     pub active_game: ActiveGame,
     pub controller_selection: ControllerSelectionState,
     pub controllers: HashMap<PlayerId, PlayerController>,
+    pub editing_player: Option<PlayerId>,
     pub ai_state: Option<AiState>,
     pub poset_layout: PosetLayout,
     pub renderer: BoardRenderer,
@@ -46,7 +47,7 @@ impl GameScreenState {
             self.renderer_fit = true;
         }
 
-        if !self.controller_selection.is_complete {
+        if !self.are_controllers_set() || self.editing_player.is_some() {
             self.show_controller_selection(ui);
         }
 
@@ -68,11 +69,11 @@ impl GameScreenState {
             if ui
                 .add_enabled(
                     self.controller_selection.are_both_selected(),
-                    egui::Button::new("Set controllers"),
+                    egui::Button::new("Start Game"),
                 )
                 .clicked()
             {
-                self.controller_selection.is_complete = true;
+                self.editing_player = None;
                 self.apply_controller_configs();
                 if self
                     .controllers
@@ -86,133 +87,171 @@ impl GameScreenState {
     }
 
     fn show_player_config_ui(&mut self, ui: &mut egui::Ui, player_id: PlayerId) {
-        let is_expl_sets = matches!(self.active_game, ActiveGame::ExplicitSets(_));
+        let player_controller_config = self
+            .controller_selection
+            .player_controller_config_mut(player_id);
+        let evaluator_kind = self.active_game.evaluator_kind();
         ui.horizontal(|ui| {
-            let player_config = if player_id.is_first() {
-                &mut self.controller_selection.first_player_config
-            } else if player_id.is_second() {
-                &mut self.controller_selection.second_player_config
-            } else {
-                unreachable!()
-            };
             if ui
-                .selectable_value(player_config, Some(PlayerControllerConfig::Human), "Human")
+                .selectable_value(
+                    player_controller_config,
+                    Some(PlayerControllerConfig::Human),
+                    "Human",
+                )
                 .clicked()
             {
-                self.controller_selection.editing_player = None;
+                self.editing_player = None;
             }
             if ui
                 .selectable_value(
-                    player_config,
+                    player_controller_config,
                     Some(PlayerControllerConfig::Random),
                     "Random",
                 )
                 .clicked()
             {
-                self.controller_selection.editing_player = None;
+                self.editing_player = None;
             };
             if ui
-                .selectable_value(
-                    player_config,
-                    if matches!(player_config, Some(PlayerControllerConfig::Minimax(_))) {
-                        player_config.clone()
-                    } else {
-                        Some(PlayerControllerConfig::Minimax(AiConfig::default()))
-                    },
-                    "Minimax",
-                )
+                .add_enabled(matches!(evaluator_kind, EvaluatorKind::ExplicitSets), {
+                    egui::Button::selectable(
+                        matches!(
+                            player_controller_config,
+                            Some(PlayerControllerConfig::Minimax(_))
+                        ),
+                        "Minimax",
+                    )
+                })
                 .clicked()
-                && is_expl_sets
             {
-                self.controller_selection.editing_player = Some(player_id);
+                if !matches!(
+                    player_controller_config,
+                    Some(PlayerControllerConfig::Minimax(_))
+                ) {
+                    *player_controller_config =
+                        Some(PlayerControllerConfig::Minimax(AiConfig::default()));
+                }
+                self.editing_player = Some(player_id);
             }
         });
-        if self.controller_selection.editing_player == Some(player_id) {
-            self.show_minimax_config_ui(ui, player_id);
+        if matches!(
+            player_controller_config,
+            Some(PlayerControllerConfig::Minimax(_))
+        ) && self.editing_player == Some(player_id)
+        {
+            self.show_minimax_config_ui(ui, player_id, evaluator_kind);
         }
     }
-    fn show_minimax_config_ui(&mut self, ui: &mut egui::Ui, player_id: PlayerId) {
-        let ActiveGame::ExplicitSets(game) = &self.active_game else {
+    fn show_minimax_config_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        player_id: PlayerId,
+        evaluator_kind: EvaluatorKind,
+    ) {
+        let player_controller_config = self
+            .controller_selection
+            .player_controller_config_mut(player_id);
+        let Some(PlayerControllerConfig::Minimax(ai_config)) = player_controller_config else {
             return;
         };
-        ui.group(|ui| {
-            ui.label("Minimax Configuration");
-            let player_config = if player_id.is_first() {
-                &mut self.controller_selection.first_player_config
-            } else if player_id.is_second() {
-                &mut self.controller_selection.second_player_config
-            } else {
-                unreachable!()
-            };
-            let Some(PlayerControllerConfig::Minimax(ai_config)) = player_config else {
-                return;
-            };
-            ui.horizontal(|ui| {
-                ui.label("Search Depth:");
-                ui.add(egui::DragValue::new(&mut ai_config.depth).range(1..=10));
-            });
-            ui.group(|ui| {
-                ui.label("Heuristic:");
-                ui.selectable_value(
-                    &mut ai_config.heuristic,
-                    HeuristicConfig::Attacker,
-                    "Attacker",
-                );
-                ui.selectable_value(
-                    &mut ai_config.heuristic,
-                    HeuristicConfig::Defender,
-                    "Defender",
-                );
-                ui.selectable_value(
-                    &mut ai_config.heuristic,
-                    HeuristicConfig::Balanced,
-                    "Balanced",
-                );
-                ui.selectable_value(
-                    &mut ai_config.heuristic,
-                    HeuristicConfig::Custom {
-                        closeness_to_sets_weight: 0,
-                        opp_closeness_to_sets_weight: 0,
-                        owned_intersections_weight: 0,
-                        opp_owned_intersections_weight: 0,
-                        empty_intersections_weight: 0,
-                        opp_empty_intersections_weight: 0,
-                        discarded_sets_weight: 0,
-                    },
-                    "Custom",
-                );
-                match &mut ai_config.heuristic {
-                    HeuristicConfig::Custom {
-                        closeness_to_sets_weight,
-                        opp_closeness_to_sets_weight,
-                        owned_intersections_weight,
-                        opp_owned_intersections_weight,
-                        empty_intersections_weight,
-                        opp_empty_intersections_weight,
-                        discarded_sets_weight,
-                    } => {
-                        ui.label("Closeness to sets weight");
-                        ui.add(egui::DragValue::new(closeness_to_sets_weight).range(0..=100));
-                        ui.label("Opp. closeness to sets");
-                        ui.add(egui::DragValue::new(opp_closeness_to_sets_weight).range(0..=100));
-                        ui.label("Owned intersections");
-                        ui.add(egui::DragValue::new(owned_intersections_weight).range(0..=100));
-                        ui.label("Opp. owned intersections");
-                        ui.add(egui::DragValue::new(opp_owned_intersections_weight).range(0..=100));
-                        ui.label("Empty intersections");
-                        ui.add(egui::DragValue::new(empty_intersections_weight).range(0..=100));
-                        ui.label("Opp empty intersections");
-                        ui.add(egui::DragValue::new(opp_empty_intersections_weight).range(0..=100));
-                        ui.label("Discarded sets");
-                        ui.add(egui::DragValue::new(discarded_sets_weight).range(0..=100));
+        match evaluator_kind {
+            EvaluatorKind::ExplicitSets => {
+                ui.group(|ui| {
+                    ui.label("Minimax Configuration");
+                    ui.group(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label("Search Depth:");
+                            ui.add(egui::DragValue::new(&mut ai_config.depth).range(1..=10));
+                        });
+                        let label_id = egui::Id::new((player_id, "heuristic style"));
+                        let current_text = match ai_config.heuristic {
+                            HeuristicConfig::Attacker => "Attacker",
+                            HeuristicConfig::Defender => "Defender",
+                            HeuristicConfig::Balanced => "Balanced",
+                            HeuristicConfig::Custom { .. } => "Custom",
+                        };
+                        egui::ComboBox::new(label_id, "Choose heuristic style")
+                            .selected_text(current_text)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut ai_config.heuristic,
+                                    HeuristicConfig::Attacker,
+                                    "Attacker",
+                                );
+                                ui.selectable_value(
+                                    &mut ai_config.heuristic,
+                                    HeuristicConfig::Defender,
+                                    "Defender",
+                                );
+                                ui.selectable_value(
+                                    &mut ai_config.heuristic,
+                                    HeuristicConfig::Balanced,
+                                    "Balanced",
+                                );
+                                ui.selectable_value(
+                                    &mut ai_config.heuristic,
+                                    HeuristicConfig::Custom {
+                                        closeness_to_sets_weight: 0,
+                                        opp_closeness_to_sets_weight: 0,
+                                        owned_intersections_weight: 0,
+                                        opp_owned_intersections_weight: 0,
+                                        empty_intersections_weight: 0,
+                                        opp_empty_intersections_weight: 0,
+                                        discarded_sets_weight: 0,
+                                    },
+                                    "Custom",
+                                );
+                            });
+                        match &mut ai_config.heuristic {
+                            HeuristicConfig::Custom {
+                                closeness_to_sets_weight,
+                                opp_closeness_to_sets_weight,
+                                owned_intersections_weight,
+                                opp_owned_intersections_weight,
+                                empty_intersections_weight,
+                                opp_empty_intersections_weight,
+                                discarded_sets_weight,
+                            } => {
+                                ui.label("Closeness to sets weight");
+                                ui.add(
+                                    egui::DragValue::new(closeness_to_sets_weight).range(0..=100),
+                                );
+                                ui.label("Opp. closeness to sets");
+                                ui.add(
+                                    egui::DragValue::new(opp_closeness_to_sets_weight)
+                                        .range(0..=100),
+                                );
+                                ui.label("Owned intersections");
+                                ui.add(
+                                    egui::DragValue::new(owned_intersections_weight).range(0..=100),
+                                );
+                                ui.label("Opp. owned intersections");
+                                ui.add(
+                                    egui::DragValue::new(opp_owned_intersections_weight)
+                                        .range(0..=100),
+                                );
+                                ui.label("Empty intersections");
+                                ui.add(
+                                    egui::DragValue::new(empty_intersections_weight).range(0..=100),
+                                );
+                                ui.label("Opp empty intersections");
+                                ui.add(
+                                    egui::DragValue::new(opp_empty_intersections_weight)
+                                        .range(0..=100),
+                                );
+                                ui.label("Discarded sets");
+                                ui.add(egui::DragValue::new(discarded_sets_weight).range(0..=100));
+                            }
+                            _ => {}
+                        };
+                    });
+                    if ui.button("Done").clicked() {
+                        self.editing_player = None;
                     }
-                    _ => {}
-                };
-                if ui.button("Done").clicked() {
-                    self.controller_selection.editing_player = None;
-                }
-            });
-        });
+                });
+            }
+            EvaluatorKind::FixedConnection => {}
+        }
     }
 
     fn show_board(&mut self, ui: &mut egui::Ui) -> PosetInteraction {
@@ -365,6 +404,13 @@ impl GameScreenState {
         };
         self.controllers.insert(player_id, controller);
     }
+
+    fn are_controllers_set(&self) -> bool {
+        self.active_game
+            .player_ids()
+            .iter()
+            .all(|id| self.controllers.contains_key(id))
+    }
 }
 
 impl TryFrom<WithLayout<RulesConfig>> for GameScreenState {
@@ -461,6 +507,13 @@ impl ActiveGame {
 
     pub fn snapshot(&self) -> Self {
         self.clone()
+    }
+
+    pub fn evaluator_kind(&self) -> EvaluatorKind {
+        match self {
+            ActiveGame::ExplicitSets(_) => EvaluatorKind::ExplicitSets,
+            ActiveGame::FixedConnection(_) => EvaluatorKind::FixedConnection,
+        }
     }
 
     pub fn poset(&self) -> &Poset {
@@ -615,6 +668,12 @@ impl Default for EvaluatorConfig {
     fn default() -> Self {
         Self::ExplicitSets(vec![])
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvaluatorKind {
+    ExplicitSets,
+    FixedConnection,
 }
 
 #[derive(Debug, Default)]

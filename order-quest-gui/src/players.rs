@@ -176,15 +176,24 @@ pub enum PlayerControllerConfig {
 pub struct ControllerSelectionState {
     pub first_player_config: Option<PlayerControllerConfig>,
     pub second_player_config: Option<PlayerControllerConfig>,
-    pub editing_player: Option<PlayerId>,
-    pub is_complete: bool,
 }
 
 impl ControllerSelectionState {
     pub fn are_both_selected(&self) -> bool {
-        self.first_player_config.is_some()
-            && self.second_player_config.is_some()
-            && self.editing_player.is_none()
+        self.first_player_config.is_some() && self.second_player_config.is_some()
+    }
+
+    pub fn player_controller_config_mut(
+        &mut self,
+        player_id: PlayerId,
+    ) -> &mut Option<PlayerControllerConfig> {
+        if player_id.is_first() {
+            &mut self.first_player_config
+        } else if player_id.is_second() {
+            &mut self.second_player_config
+        } else {
+            unreachable!()
+        }
     }
 }
 

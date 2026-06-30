@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::anyhow;
 use egui::{Layout, RichText};
 
@@ -247,7 +249,8 @@ impl GameApp {
                     }
 
                     if ui.button("Change Controllers").clicked() {
-                        self.game_state.controller_selection.is_complete = false;
+                        self.game_state.ai_state = None;
+                        self.game_state.controllers = HashMap::new();
                     }
                 });
                 if let Some(current_player) = game.current_player() {
