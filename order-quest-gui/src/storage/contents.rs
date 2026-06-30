@@ -528,8 +528,11 @@ impl WithLayout<RulesConfig> {
                 self.poset_layout = file.data.poset_layout;
             }
             (ContentLevel::Poset, false) => {
-                let file: SavedFile<Poset> = file_type.load_file(name)?;
-                self.data.board.poset = file.data;
+                anyhow::bail!(
+                    "failed to load not positioned file, arbitrary layout generation not yet implemented"
+                )
+                // let file: SavedFile<Poset> = file_type.load_file(name)?;
+                // self.data.board.poset = file.data;
             }
             (ContentLevel::Board, true) => {
                 let file: SavedFile<WithLayout<BoardConfig>> = file_type.load_file(name)?;
@@ -537,16 +540,22 @@ impl WithLayout<RulesConfig> {
                 self.poset_layout = file.data.poset_layout;
             }
             (ContentLevel::Board, false) => {
-                let file: SavedFile<BoardConfig> = file_type.load_file(name)?;
-                self.data.board = file.data;
+                anyhow::bail!(
+                    "failed to load not positioned file, arbitrary layout generation not yet implemented"
+                )
+                // let file: SavedFile<BoardConfig> = file_type.load_file(name)?;
+                // self.data.board = file.data;
             }
             (ContentLevel::Rules, true) => {
                 let file: SavedFile<WithLayout<RulesConfig>> = file_type.load_file(name)?;
                 *self = file.data;
             }
             (ContentLevel::Rules, false) => {
-                let file: SavedFile<RulesConfig> = file_type.load_file(name)?;
-                self.data = file.data;
+                anyhow::bail!(
+                    "failed to load not positioned file, arbitrary layout generation not yet implemented"
+                )
+                // let file: SavedFile<RulesConfig> = file_type.load_file(name)?;
+                // self.data = file.data;
             }
         }
         Ok(())
