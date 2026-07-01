@@ -62,9 +62,20 @@ pub mod persistence {
 
     impl AppState {
         pub fn init() -> Self {
-            load(Self::get_file_path()).unwrap_or_default()
+            match load(Self::get_file_path()) {
+                Ok(state) => state,
+                Err(e) => {
+                    if let Some(io_err) = e.downcast_ref::<std::io::Error>() {
+                        if io_err.kind() != std::io::ErrorKind::NotFound {
+                            eprintln!("Failed to load app state: {e}");
+                        }
+                    } else {
+                        eprintln!("Failed to load app state: {e}");
+                    }
+                    Self::default()
+                }
+            }
         }
-
         fn get_file_path() -> PathBuf {
             get_project_dirs().config_dir().join("app_state.ron")
         }
