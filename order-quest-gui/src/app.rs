@@ -90,10 +90,10 @@ impl GameApp {
                         )
                         .clicked()
                     {
-                        {
-                            let _ = self.go_to_game_screen();
+                        if let Err(e) = self.go_to_game_screen() {
+                            self.game_state.last_error = Some(e.to_string());
                         }
-                    };
+                    }
 
                     ui.add_space(spacing);
 
@@ -104,10 +104,8 @@ impl GameApp {
                         )
                         .clicked()
                     {
-                        {
-                            self.current_screen = Screen::GameSelector;
-                        }
-                    };
+                        self.current_screen = Screen::GameSelector;
+                    }
 
                     ui.add_space(spacing);
 
@@ -118,10 +116,8 @@ impl GameApp {
                         )
                         .clicked()
                     {
-                        {
-                            self.current_screen = Screen::Editor;
-                        }
-                    };
+                        self.current_screen = Screen::Editor;
+                    }
 
                     ui.add_space(spacing);
 
@@ -132,10 +128,8 @@ impl GameApp {
                         )
                         .clicked()
                     {
-                        {
-                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                    };
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
                 })
             });
     }
@@ -212,12 +206,17 @@ impl GameApp {
                 let rules = WithLayout::<RulesConfig>::try_from(self.game_selector_state.clone())?;
                 let active_game = rules.data.try_into()?;
 
-                self.game_state.active_game = active_game;
-                self.game_state.poset_layout = rules.poset_layout;
+                self.game_state = GameScreenState {
+                    active_game,
+                    poset_layout: rules.poset_layout,
+                    ..Default::default()
+                };
 
                 self.current_screen = Screen::Game;
             }
-            Screen::Game => {}
+            Screen::Game => {
+                unreachable!("this method should never be called from the game screen")
+            }
             Screen::Editor => {
                 self.game_state = {
                     if !self.editor_state.rules.data.board.poset.is_valid() {
