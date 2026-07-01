@@ -42,8 +42,7 @@ impl Default for GameApp {
             app_state: AppState::default(),
             game_state: GameScreenState::default(),
             game_selector_state: GameSelectorState::default(),
-            editor_state: EditorState::default(),
-            // ...
+            editor_state: EditorState::new(),
         }
     }
 }

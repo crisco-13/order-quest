@@ -33,6 +33,13 @@ pub struct EditorState {
 }
 
 impl EditorState {
+    pub fn new() -> Self {
+        Self {
+            save_load_menu: SaveLoadMenu::new("editor"),
+            ..Default::default()
+        }
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("editing top menu panel").show_inside(ui, |ui| {
             self.show_top_menu_panel(ui);
