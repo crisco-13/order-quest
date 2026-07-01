@@ -539,7 +539,7 @@ impl SaveLoadMenu {
 
 impl WithLayout<RulesConfig> {
     pub fn save_as(
-        self,
+        &self,
         file_type: FileType,
         name: FileName,
         description: Option<Description>,
@@ -555,19 +555,23 @@ impl WithLayout<RulesConfig> {
                 file_type,
                 &name,
                 metadata,
-                self.data.board.poset,
-                self.poset_layout,
+                self.data.board.poset.clone(),
+                self.poset_layout.clone(),
             ),
             ContentLevel::Board => save_content_level(
                 file_type,
                 &name,
                 metadata,
-                self.data.board,
-                self.poset_layout,
+                self.data.board.clone(),
+                self.poset_layout.clone(),
             ),
-            ContentLevel::Rules => {
-                save_content_level(file_type, &name, metadata, self.data, self.poset_layout)
-            }
+            ContentLevel::Rules => save_content_level(
+                file_type,
+                &name,
+                metadata,
+                self.data.clone(),
+                self.poset_layout.clone(),
+            ),
         }
     }
 
@@ -612,7 +616,7 @@ impl WithLayout<RulesConfig> {
         Ok(())
     }
 
-    pub fn save_last_rules_played(self) -> anyhow::Result<()> {
+    pub fn save_last_rules_played(&self) -> anyhow::Result<()> {
         Self::save_as(
             self,
             FileType {
