@@ -166,18 +166,69 @@ pub struct FileName(String);
 impl TryFrom<String> for FileName {
     type Error = anyhow::Error;
 
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        let trimmed = value.trim();
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        let trimmed = s.trim();
+
         if trimmed.is_empty() {
-            anyhow::bail!("file name cannot be empty");
+            anyhow::bail!("filename must not be empty");
         }
+
+        if trimmed.contains('/') || trimmed.contains('\\') {
+            anyhow::bail!("filename must not contain path separators");
+        }
+
         if trimmed == "." || trimmed == ".." {
-            anyhow::bail!("invalid file name");
+            anyhow::bail!("filename must not be '.' or '..'");
         }
-        if trimmed.contains(['/', '\\', '\0']) {
-            anyhow::bail!("file name cannot contain path separators");
+
+        if !trimmed.as_bytes().iter().all(|&b| {
+            matches!(b,
+                b'A'..=b'Z' |
+                b'a'..=b'z' |
+                b'0'..=b'9' |
+                b' ' | b'.' | b'_' | b'-'
+            )
+        }) {
+            anyhow::bail!("invalid characters in filename");
         }
-        Ok(Self(trimmed.to_owned()))
+
+        if trimmed.ends_with('.') {
+            anyhow::bail!("windows does not allow trailing dot");
+        }
+
+        let base = trimmed.split('.').next().unwrap().to_ascii_uppercase();
+
+        let reserved = matches!(
+            base.as_str(),
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        );
+
+        if reserved {
+            anyhow::bail!("filename is a reserved Windows device name");
+        }
+
+        Ok(Self(trimmed.to_string()))
     }
 }
 
