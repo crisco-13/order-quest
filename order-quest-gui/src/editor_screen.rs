@@ -440,7 +440,7 @@ impl EditorState {
 
     pub fn show_save_load(&mut self, ui: &mut egui::Ui) {
         let content_levels = ContentLevel::content_levels();
-        if let Some(request) = self.save_load_menu.show(ui, &content_levels) {
+        if let Some(request) = self.save_load_menu.show(ui, &content_levels, true, true) {
             if let Err(e) = self.handle_dialog_request(request) {
                 self.last_error = Some(e.to_string());
             }

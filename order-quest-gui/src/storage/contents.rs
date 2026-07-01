@@ -330,6 +330,12 @@ pub struct SavedFile<T> {
     pub data: T,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum DialogKind {
+    Save,
+    Load,
+}
+
 pub enum DialogRequest {
     Save { file_type: FileType, name: FileName },
     Load { file_type: FileType, name: FileName },
@@ -376,113 +382,43 @@ impl SaveLoadMenu {
         &mut self,
         ui: &mut egui::Ui,
         content_levels: &[ContentLevel],
+        show_save: bool,
+        show_load: bool,
     ) -> Option<DialogRequest> {
         ui.horizontal(|ui| {
-            ui.menu_button("Save", |ui| {
-                ui.menu_button("Base", |ui| {
-                    for &cl in content_levels {
-                        if ui.button(cl.label()).clicked() {
-                            self.open = Some(OpenDialog::Save {
-                                file_type: FileType {
-                                    level: cl,
-                                    positioned: false,
-                                },
-                                name: String::new(),
-                                error: None,
-                            });
-                            ui.close();
-                        }
-                    }
+            if show_save {
+                ui.menu_button("Save", |ui| {
+                    self.show_file_type_submenu(ui, content_levels, DialogKind::Save, false);
+                    self.show_file_type_submenu(ui, content_levels, DialogKind::Save, true);
                 });
-                ui.menu_button("With Layout", |ui| {
-                    for &cl in content_levels {
-                        if ui.button(cl.label()).clicked() {
-                            self.open = Some(OpenDialog::Save {
-                                file_type: FileType {
-                                    level: cl,
-                                    positioned: true,
-                                },
-                                name: String::new(),
-                                error: None,
-                            });
-                            ui.close();
-                        }
-                    }
+            }
+            if show_load {
+                ui.menu_button("Load", |ui| {
+                    self.show_file_type_submenu(ui, content_levels, DialogKind::Load, false);
+                    self.show_file_type_submenu(ui, content_levels, DialogKind::Load, true);
                 });
-            });
-
-            ui.menu_button("Load", |ui| {
-                ui.menu_button("Base", |ui| {
-                    for &cl in content_levels {
-                        if ui.button(cl.label()).clicked() {
-                            let ft = FileType::new(cl, false);
-                            let available = ft.list_files().unwrap_or_default();
-                            self.open = Some(OpenDialog::Load {
-                                file_type: ft,
-                                available,
-                                selected: None,
-                            });
-                            ui.close();
-                        }
-                    }
-                });
-                ui.menu_button("With Layout", |ui| {
-                    for &cl in content_levels {
-                        if ui.button(cl.label()).clicked() {
-                            let ft = FileType::new(cl, true);
-                            let available = ft.list_files().unwrap_or_default();
-                            self.open = Some(OpenDialog::Load {
-                                file_type: ft,
-                                available,
-                                selected: None,
-                            });
-                            ui.close();
-                        }
-                    }
-                });
-            });
+            }
         });
 
         let mut request = None;
-        let mut close_dialog = false;
-
         match &mut self.open {
             Some(OpenDialog::Save {
                 file_type,
                 name,
                 error,
             }) => {
-                let id = egui::Id::new((self.id_salt, "save"));
-                let modal = egui::Modal::new(id).show(ui.ctx(), |ui| {
-                    ui.heading(format!("Save {}", file_type.label()));
-                    ui.text_edit_singleline(name);
-                    if let Some(err) = error.as_deref() {
-                        ui.colored_label(egui::Color32::RED, err);
+                let (should_save, should_close) =
+                    show_save_modal(self.id_salt, ui, file_type, name, error);
+                if should_save {
+                    if let Ok(file_name) = FileName::try_from(name.clone()) {
+                        request = Some(DialogRequest::Save {
+                            file_type: *file_type,
+                            name: file_name,
+                        });
+                        self.open = None;
                     }
-                    let can_save = !name.trim().is_empty();
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(can_save, egui::Button::new("Save"))
-                            .clicked()
-                        {
-                            match FileName::try_from(name.clone()) {
-                                Ok(file_name) => {
-                                    request = Some(DialogRequest::Save {
-                                        file_type: *file_type,
-                                        name: file_name,
-                                    });
-                                    close_dialog = true;
-                                }
-                                Err(e) => *error = Some(e.to_string()),
-                            }
-                        }
-                        if ui.button("Cancel").clicked() {
-                            close_dialog = true;
-                        }
-                    });
-                });
-                if modal.should_close() {
-                    close_dialog = true;
+                } else if should_close {
+                    self.open = None;
                 }
             }
             Some(OpenDialog::Load {
@@ -490,51 +426,151 @@ impl SaveLoadMenu {
                 available,
                 selected,
             }) => {
-                let id = egui::Id::new((self.id_salt, "load"));
-                let modal = egui::Modal::new(id).show(ui.ctx(), |ui| {
-                    ui.heading(format!("Load {}", file_type.label()));
-                    egui::ScrollArea::vertical()
-                        .max_height(250.0)
-                        .show(ui, |ui| {
-                            for name in available.iter() {
-                                let is_selected = selected.as_deref() == Some(name.as_str());
-                                if ui.selectable_label(is_selected, name).clicked() {
-                                    *selected = Some(name.clone());
-                                }
-                            }
+                let (should_load, should_close) =
+                    show_load_modal(self.id_salt, ui, file_type, available, selected);
+                if should_load {
+                    let name = selected.clone().expect("enabled only when Some");
+                    if let Ok(file_name) = FileName::try_from(name) {
+                        request = Some(DialogRequest::Load {
+                            file_type: *file_type,
+                            name: file_name,
                         });
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(selected.is_some(), egui::Button::new("Load"))
-                            .clicked()
-                        {
-                            let name = selected.clone().expect("enabled only when Some");
-                            let file_name = FileName::try_from(name)
-                                .expect("names listed from disk should already be valid");
-                            request = Some(DialogRequest::Load {
-                                file_type: *file_type,
-                                name: file_name,
-                            });
-                            close_dialog = true;
-                        }
-                        if ui.button("Cancel").clicked() {
-                            close_dialog = true;
-                        }
-                    });
-                });
-                if modal.should_close() {
-                    close_dialog = true;
+                        self.open = None;
+                    }
+                } else if should_close {
+                    self.open = None;
                 }
             }
             None => {}
         }
 
-        if close_dialog {
-            self.open = None;
-        }
-
         request
     }
+
+    fn show_file_type_submenu(
+        &mut self,
+        ui: &mut egui::Ui,
+        content_levels: &[ContentLevel],
+        kind: DialogKind,
+        positioned: bool,
+    ) {
+        let label = if positioned { "With Layout" } else { "Base" };
+        ui.menu_button(label, |ui| {
+            for &cl in content_levels {
+                if ui.button(cl.label()).clicked() {
+                    self.open_dialog(cl, positioned, kind);
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    fn open_dialog(&mut self, level: ContentLevel, positioned: bool, kind: DialogKind) {
+        match kind {
+            DialogKind::Save => {
+                self.open = Some(OpenDialog::Save {
+                    file_type: FileType { level, positioned },
+                    name: String::new(),
+                    error: None,
+                });
+            }
+            DialogKind::Load => {
+                let ft = FileType::new(level, positioned);
+                let available = ft.list_files().unwrap_or_default();
+                self.open = Some(OpenDialog::Load {
+                    file_type: ft,
+                    available,
+                    selected: None,
+                });
+            }
+        }
+    }
+}
+
+fn show_save_modal(
+    id_salt: &'static str,
+    ui: &mut egui::Ui,
+    file_type: &FileType,
+    name: &mut String,
+    error: &mut Option<String>,
+) -> (bool, bool) {
+    const MODAL_ID_SALT: &str = "save";
+    let id = egui::Id::new((id_salt, MODAL_ID_SALT));
+    let mut should_save = false;
+    let mut should_close = false;
+
+    let modal = egui::Modal::new(id).show(ui.ctx(), |ui| {
+        ui.heading(format!("Save {}", file_type.label()));
+        ui.text_edit_singleline(name);
+        if let Some(err) = error.as_deref() {
+            ui.colored_label(egui::Color32::RED, err);
+        }
+
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!name.trim().is_empty(), egui::Button::new("Save"))
+                .clicked()
+            {
+                should_save = true;
+            }
+            if ui.button("Cancel").clicked() {
+                should_close = true;
+            }
+        });
+    });
+
+    if modal.should_close() {
+        should_close = true;
+    }
+
+    (should_save, should_close)
+}
+
+fn show_load_modal(
+    id_salt: &'static str,
+    ui: &mut egui::Ui,
+    file_type: &FileType,
+    available: &[String],
+    selected: &mut Option<String>,
+) -> (bool, bool) {
+    const MODAL_ID_SALT: &str = "load";
+    const SCROLL_HEIGHT: f32 = 250.0;
+
+    let id = egui::Id::new((id_salt, MODAL_ID_SALT));
+    let mut should_load = false;
+    let mut should_close = false;
+
+    let modal = egui::Modal::new(id).show(ui.ctx(), |ui| {
+        ui.heading(format!("Load {}", file_type.label()));
+        egui::ScrollArea::vertical()
+            .max_height(SCROLL_HEIGHT)
+            .show(ui, |ui| {
+                for name in available {
+                    let is_selected = selected.as_deref() == Some(name.as_str());
+                    if ui.selectable_label(is_selected, name).clicked() {
+                        *selected = Some(name.clone());
+                    }
+                }
+            });
+
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(selected.is_some(), egui::Button::new("Load"))
+                .clicked()
+            {
+                should_load = true;
+            }
+            if ui.button("Cancel").clicked() {
+                should_close = true;
+            }
+        });
+    });
+
+    if modal.should_close() {
+        should_close = true;
+    }
+
+    (should_load, should_close)
 }
 
 impl WithLayout<RulesConfig> {
