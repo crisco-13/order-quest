@@ -202,7 +202,8 @@ impl GameApp {
                 self.current_screen = Screen::Game;
             }
             Screen::GameSelector => {
-                let rules = WithLayout::<RulesConfig>::try_from(self.game_selector_state.clone())?;
+                let rules =
+                    WithLayout::<RulesConfig>::from(self.game_selector_state.rules_source.clone());
                 let active_game = rules.data.try_into()?;
 
                 self.game_state = GameScreenState {
