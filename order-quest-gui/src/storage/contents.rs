@@ -267,6 +267,14 @@ impl TryFrom<String> for ContentName {
     }
 }
 
+impl TryFrom<&str> for ContentName {
+    type Error = anyhow::Error;
+
+    fn try_from(s: &str) -> Result<Self, Self::Error> {
+        s.to_string().try_into()
+    }
+}
+
 impl std::fmt::Display for ContentName {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.0)
@@ -297,6 +305,14 @@ impl TryFrom<String> for Description {
         }
 
         Ok(Self(trimmed.to_owned()))
+    }
+}
+
+impl TryFrom<&str> for Description {
+    type Error = anyhow::Error;
+
+    fn try_from(s: &str) -> Result<Self, Self::Error> {
+        s.to_string().try_into()
     }
 }
 
@@ -342,6 +358,14 @@ impl TryFrom<String> for Tag {
         let normalized = trimmed.to_ascii_lowercase();
 
         Ok(Self(normalized))
+    }
+}
+
+impl TryFrom<&str> for Tag {
+    type Error = anyhow::Error;
+
+    fn try_from(s: &str) -> Result<Self, Self::Error> {
+        s.to_string().try_into()
     }
 }
 

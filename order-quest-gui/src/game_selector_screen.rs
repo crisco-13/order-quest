@@ -8,7 +8,7 @@ use crate::{
     board_renderer::poset_layout::{PosetLayout, WithLayout},
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
     players::show_player_role_combobox,
-    storage::contents::{ContentLevel, ContentName, Description, LoadedContent, SaveLoadMenu},
+    storage::contents::{ContentLevel, ContentName, Description, LoadedContent, SaveLoadMenu, Tag},
 };
 
 #[derive(Clone)]
@@ -18,6 +18,7 @@ pub enum BoardSource {
         board: WithLayout<BoardConfig>,
         content_name: ContentName,
         description: Option<Description>,
+        tags: Vec<Tag>,
     },
 }
 
@@ -27,6 +28,7 @@ pub enum RulesSource {
         rules: WithLayout<RulesConfig>,
         content_name: ContentName,
         description: Option<Description>,
+        tags: Vec<Tag>,
     },
     Composed {
         board: BoardSource,
@@ -197,26 +199,22 @@ impl GameSelectorState {
 
     fn show_source_info(&mut self, ui: &mut egui::Ui) {
         let (name, source_label) = match &self.rules_source {
-            RulesSource::Loaded { content_name, .. } => (content_name.to_string(), "Rules loaded"),
+            RulesSource::Loaded { content_name, .. } => (content_name, "Rules loaded"),
             RulesSource::Composed { board, .. } => match board {
                 BoardSource::Generated(board_generator) => {
-                    (board_generator.content_name(), "Generating board")
+                    (&board_generator.content_name(), "Generating board")
                 }
-                BoardSource::Loaded { content_name, .. } => {
-                    (content_name.to_string(), "Board loaded")
-                }
+                BoardSource::Loaded { content_name, .. } => (content_name, "Board loaded"),
             },
         };
 
         ui.heading(format!("{}: {}", source_label, name));
 
         let description = match &self.rules_source {
-            RulesSource::Loaded { description, .. } => description.as_ref().map(|d| d.to_string()),
+            RulesSource::Loaded { description, .. } => description,
             RulesSource::Composed { board, .. } => match board {
-                BoardSource::Generated(board_generator) => Some(board_generator.description()),
-                BoardSource::Loaded { description, .. } => {
-                    description.as_ref().map(|d| d.to_string())
-                }
+                BoardSource::Generated(board_generator) => &Some(board_generator.description()),
+                BoardSource::Loaded { description, .. } => description,
             },
         };
 
@@ -224,6 +222,29 @@ impl GameSelectorState {
             let job = egui::text::LayoutJob::single_section(
                 description.to_string(),
                 egui::TextFormat::default(),
+            );
+            ui.label(job);
+        }
+
+        let tags = match &self.rules_source {
+            RulesSource::Loaded { tags, .. } => tags,
+            RulesSource::Composed { board, .. } => match board {
+                BoardSource::Generated(board_generator) => &board_generator.tags(),
+                BoardSource::Loaded { tags, .. } => tags,
+            },
+        };
+
+        if !tags.is_empty() {
+            let mut tags_text = String::from("tags: ");
+            for tag in &tags[..tags.len() - 1] {
+                tags_text.push_str(&format!("{tag}, "));
+            }
+            tags_text.push_str(&format!("{}", tags.last().unwrap()));
+
+            let job = egui::text::LayoutJob::simple_singleline(
+                tags_text,
+                egui::FontId::default(),
+                egui::Color32::WHITE,
             );
             ui.label(job);
         }
@@ -243,6 +264,7 @@ impl GameSelectorState {
                     board: saved_file.data,
                     content_name: saved_file.metadata.name,
                     description: saved_file.metadata.description,
+                    tags: saved_file.metadata.tags,
                 };
                 self.rules_source.set_board_source(board_source)
             }
@@ -252,6 +274,7 @@ impl GameSelectorState {
                     rules: saved_file.data,
                     content_name: saved_file.metadata.name,
                     description: saved_file.metadata.description,
+                    tags: saved_file.metadata.tags,
                 }
             }
         }
@@ -312,19 +335,36 @@ impl BoardGenerator {
         }
     }
 
-    pub fn content_name(&self) -> String {
+    pub fn content_name(&self) -> ContentName {
         match self {
-            BoardGenerator::Hex { .. } => "Hex".to_string(),
-            BoardGenerator::MnkStrong { .. } => "m-n-k".to_string(),
+            BoardGenerator::Hex { .. } => "Hex".try_into().unwrap(),
+            BoardGenerator::MnkStrong { .. } => "m-n-k".try_into().unwrap(),
         }
     }
 
-    pub fn description(&self) -> String {
+    pub fn description(&self) -> Description {
         match self {
             BoardGenerator::Hex { ..} => {
-                "The board of the classic Hex game. Connecting any position from the top row to any position of the bottom row forms a winning set for the first player; analogously, connecting any position from left and right forms a winning set for the second player.".to_string()
+                "The board of the classic Hex game. Connecting any position from the top row to any position of the bottom row forms a winning set for the first player; analogously, connecting any position from left and right forms a winning set for the second player.".try_into().unwrap()
             }
-            BoardGenerator::MnkStrong {..} => "An m by n grid where the winning sets are contiguous positions forming horizontal, vertical, or diagonal segments of length k. Home of classics such as tic-tac-toe or connect four. Can be set to have 'gravity' like connect four or not like tic-tac-toe.".to_string(),
+            BoardGenerator::MnkStrong {..} => "An m by n grid where the winning sets are contiguous positions forming horizontal, vertical, or diagonal segments of length k. Home of classics such as tic-tac-toe or connect four. Can be set to have 'gravity' like connect four or not like tic-tac-toe.".try_into().unwrap(),
+        }
+    }
+
+    pub fn tags(&self) -> Vec<Tag> {
+        match self {
+            BoardGenerator::Hex { .. } => {
+                vec![
+                    "connection".try_into().unwrap(),
+                    "hexagonal-grid".try_into().unwrap(),
+                ]
+            }
+            BoardGenerator::MnkStrong { .. } => {
+                vec![
+                    "rectangular-grid".try_into().unwrap(),
+                    "chains".try_into().unwrap(),
+                ]
+            }
         }
     }
 }
