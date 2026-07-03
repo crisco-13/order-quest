@@ -5,20 +5,29 @@ use poset_game::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    board_renderer::poset_layout::{Poset, PosetLayout, WithLayout},
+    board_renderer::poset_layout::{PosetLayout, WithLayout},
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
     players::show_player_role_combobox,
+    storage::contents::{ContentLevel, Description, FileName, LoadedContent, SaveLoadMenu},
 };
 
 #[derive(Clone)]
 pub enum BoardSource {
     Generated(BoardGenerator),
-    Loaded(WithLayout<BoardConfig>),
+    Loaded {
+        board: WithLayout<BoardConfig>,
+        name: FileName,
+        description: Option<Description>,
+    },
 }
 
 #[derive(Clone)]
 pub enum RulesSource {
-    Loaded(WithLayout<RulesConfig>),
+    Loaded {
+        rules: WithLayout<RulesConfig>,
+        name: FileName,
+        description: Option<Description>,
+    },
     Composed {
         board: BoardSource,
         first_player_role: PlayerRole,
@@ -37,7 +46,7 @@ impl RulesSource {
 
     fn set_board_source(&mut self, board_source: BoardSource) {
         match self {
-            RulesSource::Loaded(_) => {
+            RulesSource::Loaded { .. } => {
                 *self = Self::new_from_board_source(board_source);
             }
             RulesSource::Composed { board, .. } => {
@@ -60,7 +69,7 @@ impl Default for RulesSource {
 impl From<RulesSource> for WithLayout<RulesConfig> {
     fn from(source: RulesSource) -> Self {
         match source {
-            RulesSource::Loaded(rules) => rules,
+            RulesSource::Loaded { rules, .. } => rules,
             RulesSource::Composed {
                 board,
                 first_player_role,
@@ -68,7 +77,7 @@ impl From<RulesSource> for WithLayout<RulesConfig> {
             } => {
                 let board = match board {
                     BoardSource::Generated(board_generator) => board_generator.generate(),
-                    BoardSource::Loaded(board) => board,
+                    BoardSource::Loaded { board, .. } => board,
                 };
                 WithLayout {
                     data: RulesConfig {
@@ -86,6 +95,7 @@ impl From<RulesSource> for WithLayout<RulesConfig> {
 #[derive(Default, Clone)]
 pub struct GameSelectorState {
     pub rules_source: RulesSource,
+    pub save_load_menu: SaveLoadMenu,
     pub last_error: Option<String>,
 }
 
@@ -99,9 +109,11 @@ impl GameSelectorState {
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.show_board_generator_selection(ui);
+        self.show_load_menu(ui);
+        self.show_source_info(ui);
 
         match &mut self.rules_source {
-            RulesSource::Loaded(_) => todo!(),
+            RulesSource::Loaded { .. } => {}
             RulesSource::Composed {
                 board,
                 first_player_role,
@@ -110,7 +122,6 @@ impl GameSelectorState {
                 match board {
                     BoardSource::Generated(board_generator) => match board_generator {
                         BoardGenerator::MnkStrong { m, n, k, gravity } => {
-                            ui.heading(format!("Generate (m,n,k)-game"));
                             ui.add(egui::DragValue::new(m).range(2..=25));
                             ui.add(egui::DragValue::new(n).range(2..=25));
                             let max_k = *m.min(n);
@@ -119,11 +130,10 @@ impl GameSelectorState {
                         }
 
                         BoardGenerator::Hex { size } => {
-                            ui.heading("Generate hex game");
                             ui.add(egui::DragValue::new(size).range(3..=25));
                         }
                     },
-                    BoardSource::Loaded(_) => todo!(),
+                    BoardSource::Loaded { .. } => {}
                 }
 
                 show_player_role_combobox(ui, PlayerId::first_id(), first_player_role);
@@ -159,6 +169,91 @@ impl GameSelectorState {
                 self.rules_source.set_board_source(board);
             };
         });
+    }
+
+    fn show_load_menu(&mut self, ui: &mut egui::Ui) {
+        let content_levels = [ContentLevel::Board, ContentLevel::Rules];
+        if let Some(request) = self.save_load_menu.show(ui, &content_levels, false, true) {
+            match request {
+                crate::storage::contents::DialogRequest::Save { .. } => {
+                    unreachable!()
+                }
+                crate::storage::contents::DialogRequest::Load { file_type, name } => {
+                    match file_type.load_content(&name) {
+                        Ok(content) => {
+                            if let Err(e) = self.apply_load(content) {
+                                self.last_error = Some(e.to_string());
+                            }
+                        }
+                        Err(e) => {
+                            self.last_error = Some(e.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn show_source_info(&mut self, ui: &mut egui::Ui) {
+        let (name, source_label) = match &self.rules_source {
+            RulesSource::Loaded { name, .. } => (name.to_string(), "Rules loaded"),
+            RulesSource::Composed { board, .. } => match board {
+                BoardSource::Generated(board_generator) => {
+                    (board_generator.label(), "Generating board")
+                }
+                BoardSource::Loaded { name, .. } => (name.to_string(), "Board loaded"),
+            },
+        };
+
+        ui.heading(format!("{}: {}", source_label, name));
+
+        let description = match &self.rules_source {
+            RulesSource::Loaded { description, .. } => description.as_ref().map(|d| d.to_string()),
+            RulesSource::Composed { board, .. } => match board {
+                BoardSource::Generated(board_generator) => Some(board_generator.description()),
+                BoardSource::Loaded { description, .. } => {
+                    description.as_ref().map(|d| d.to_string())
+                }
+            },
+        };
+
+        if let Some(description) = description {
+            let job = egui::text::LayoutJob::single_section(
+                description.to_string(),
+                egui::TextFormat::default(),
+            );
+            ui.label(job);
+        }
+    }
+
+    fn apply_load(&mut self, loaded_content: LoadedContent) -> anyhow::Result<()> {
+        match loaded_content {
+            LoadedContent::Poset(_) => {
+                anyhow::bail!("selector doesn't support loading posets yet")
+            }
+            LoadedContent::PositionedPoset(_) => {
+                anyhow::bail!("selector doesn't support loading posets yet")
+            }
+            LoadedContent::Board(_) => anyhow::bail!("can't load content without layout yet"),
+            LoadedContent::PositionedBoard(saved_file) => {
+                let board_source = BoardSource::Loaded {
+                    board: saved_file.data,
+                    name: saved_file.metadata.name,
+                    description: saved_file.metadata.description,
+                };
+                self.rules_source.set_board_source(board_source)
+            }
+            LoadedContent::Rules(_) => anyhow::bail!("can't load content without layout yet"),
+            LoadedContent::PositionedRules(saved_file) => {
+                self.rules_source = RulesSource::Loaded {
+                    rules: saved_file.data,
+                    name: saved_file.metadata.name,
+                    description: saved_file.metadata.description,
+                }
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -211,6 +306,22 @@ impl BoardGenerator {
                     poset_layout: PosetLayout::mnk_grid(*m, *n),
                 }
             }
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            BoardGenerator::Hex { .. } => "Hex".to_string(),
+            BoardGenerator::MnkStrong { .. } => "m-n-k".to_string(),
+        }
+    }
+
+    pub fn description(&self) -> String {
+        match self {
+            BoardGenerator::Hex { ..} => {
+                "The board of the classic Hex game. Connecting any position from the top row to any position of the bottom row forms a winning set for the first player; analogously, connecting any position from left and right forms a winning set for the second player.".to_string()
+            }
+            BoardGenerator::MnkStrong {..} => "An m by n grid where the winning sets are contiguous positions forming horizontal, vertical, or diagonal segments of length k. Home of classics such as tic-tac-toe or connect four. Can be set to have 'gravity' like connect four or not like tic-tac-toe.".to_string(),
         }
     }
 }

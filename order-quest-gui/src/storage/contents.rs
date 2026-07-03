@@ -158,6 +158,17 @@ impl FileType {
         names.sort();
         Ok(names)
     }
+
+    pub fn load_content(&self, name: &FileName) -> anyhow::Result<LoadedContent> {
+        Ok(match (self.level, self.positioned) {
+            (ContentLevel::Poset, false) => LoadedContent::Poset(self.load_file(name)?),
+            (ContentLevel::Poset, true) => LoadedContent::PositionedPoset(self.load_file(name)?),
+            (ContentLevel::Board, false) => LoadedContent::Board(self.load_file(name)?),
+            (ContentLevel::Board, true) => LoadedContent::PositionedBoard(self.load_file(name)?),
+            (ContentLevel::Rules, false) => LoadedContent::Rules(self.load_file(name)?),
+            (ContentLevel::Rules, true) => LoadedContent::PositionedRules(self.load_file(name)?),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -328,6 +339,15 @@ pub struct SavedFile<T> {
     pub version: u32,
     pub metadata: Metadata,
     pub data: T,
+}
+
+pub enum LoadedContent {
+    Poset(SavedFile<Poset>),
+    PositionedPoset(SavedFile<WithLayout<Poset>>),
+    Board(SavedFile<BoardConfig>),
+    PositionedBoard(SavedFile<WithLayout<BoardConfig>>),
+    Rules(SavedFile<RulesConfig>),
+    PositionedRules(SavedFile<WithLayout<RulesConfig>>),
 }
 
 #[derive(Debug, Clone, Copy)]
