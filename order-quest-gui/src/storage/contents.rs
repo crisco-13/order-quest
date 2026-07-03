@@ -381,6 +381,7 @@ pub enum OpenDialog {
         file_type: FileType,
         available: Vec<String>,
         selected: Option<String>,
+        error: Option<String>,
     },
 }
 
@@ -428,14 +429,17 @@ impl SaveLoadMenu {
                 error,
             }) => {
                 let (should_save, should_close) =
-                    show_save_modal(self.id_salt, ui, file_type, name, error);
+                    show_save_modal(self.id_salt, ui, file_type, name, error.as_deref());
                 if should_save {
-                    if let Ok(file_name) = FileName::try_from(name.clone()) {
-                        request = Some(DialogRequest::Save {
-                            file_type: *file_type,
-                            name: file_name,
-                        });
-                        self.open = None;
+                    match FileName::try_from(name.clone()) {
+                        Ok(file_name) => {
+                            request = Some(DialogRequest::Save {
+                                file_type: *file_type,
+                                name: file_name,
+                            });
+                            self.open = None;
+                        }
+                        Err(e) => *error = Some(e.to_string()),
                     }
                 } else if should_close {
                     self.open = None;
@@ -445,17 +449,27 @@ impl SaveLoadMenu {
                 file_type,
                 available,
                 selected,
+                error,
             }) => {
-                let (should_load, should_close) =
-                    show_load_modal(self.id_salt, ui, file_type, available, selected);
+                let (should_load, should_close) = show_load_modal(
+                    self.id_salt,
+                    ui,
+                    file_type,
+                    available,
+                    selected,
+                    error.as_deref(),
+                );
                 if should_load {
                     let name = selected.clone().expect("enabled only when Some");
-                    if let Ok(file_name) = FileName::try_from(name) {
-                        request = Some(DialogRequest::Load {
-                            file_type: *file_type,
-                            name: file_name,
-                        });
-                        self.open = None;
+                    match FileName::try_from(name) {
+                        Ok(file_name) => {
+                            request = Some(DialogRequest::Load {
+                                file_type: *file_type,
+                                name: file_name,
+                            });
+                            self.open = None;
+                        }
+                        Err(e) => *error = Some(e.to_string()),
                     }
                 } else if should_close {
                     self.open = None;
@@ -501,6 +515,7 @@ impl SaveLoadMenu {
                     file_type: ft,
                     available,
                     selected: None,
+                    error: None,
                 });
             }
         }
@@ -512,7 +527,7 @@ fn show_save_modal(
     ui: &mut egui::Ui,
     file_type: &FileType,
     name: &mut String,
-    error: &mut Option<String>,
+    error: Option<&str>,
 ) -> (bool, bool) {
     const MODAL_ID_SALT: &str = "save";
     let id = egui::Id::new((id_salt, MODAL_ID_SALT));
@@ -522,7 +537,7 @@ fn show_save_modal(
     let modal = egui::Modal::new(id).show(ui.ctx(), |ui| {
         ui.heading(format!("Save {}", file_type.label()));
         ui.text_edit_singleline(name);
-        if let Some(err) = error.as_deref() {
+        if let Some(err) = error {
             ui.colored_label(egui::Color32::RED, err);
         }
 
@@ -552,6 +567,7 @@ fn show_load_modal(
     file_type: &FileType,
     available: &[String],
     selected: &mut Option<String>,
+    error: Option<&str>,
 ) -> (bool, bool) {
     const MODAL_ID_SALT: &str = "load";
     const SCROLL_HEIGHT: f32 = 250.0;
@@ -573,6 +589,9 @@ fn show_load_modal(
                 }
             });
 
+        if let Some(err) = error {
+            ui.colored_label(egui::Color32::RED, err);
+        }
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(selected.is_some(), egui::Button::new("Load"))
