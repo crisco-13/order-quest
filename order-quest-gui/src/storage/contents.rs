@@ -249,6 +249,30 @@ impl std::fmt::Display for FileName {
     }
 }
 
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct ContentName(String);
+
+impl TryFrom<String> for ContentName {
+    type Error = anyhow::Error;
+
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        let trimmed = s.trim();
+
+        const MAX_LEN: usize = 1000;
+        if trimmed.chars().count() > MAX_LEN {
+            anyhow::bail!("content name too long (max {} characters)", MAX_LEN);
+        }
+
+        Ok(Self(trimmed.to_string()))
+    }
+}
+
+impl std::fmt::Display for ContentName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Description(String);
 
@@ -327,9 +351,9 @@ impl std::fmt::Display for Tag {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Metadata {
-    pub name: FileName,
+    pub name: ContentName,
     pub description: Option<Description>,
     pub tags: Vec<Tag>,
 }
@@ -357,15 +381,21 @@ enum DialogKind {
 }
 
 pub enum DialogRequest {
-    Save { file_type: FileType, name: FileName },
-    Load { file_type: FileType, name: FileName },
+    Save {
+        file_type: FileType,
+        filename: FileName,
+    },
+    Load {
+        file_type: FileType,
+        filename: FileName,
+    },
 }
 
 impl DialogRequest {
-    pub fn name(&self) -> &FileName {
+    pub fn filename(&self) -> &FileName {
         match self {
-            DialogRequest::Save { file_type: _, name } => name,
-            DialogRequest::Load { file_type: _, name } => name,
+            DialogRequest::Save { filename: name, .. } => name,
+            DialogRequest::Load { filename: name, .. } => name,
         }
     }
 }
@@ -374,7 +404,7 @@ impl DialogRequest {
 pub enum OpenDialog {
     Save {
         file_type: FileType,
-        name: String,
+        filename: String,
         error: Option<String>,
     },
     Load {
@@ -425,7 +455,7 @@ impl SaveLoadMenu {
         match &mut self.open {
             Some(OpenDialog::Save {
                 file_type,
-                name,
+                filename: name,
                 error,
             }) => {
                 let (should_save, should_close) =
@@ -435,7 +465,7 @@ impl SaveLoadMenu {
                         Ok(file_name) => {
                             request = Some(DialogRequest::Save {
                                 file_type: *file_type,
-                                name: file_name,
+                                filename: file_name,
                             });
                             self.open = None;
                         }
@@ -465,7 +495,7 @@ impl SaveLoadMenu {
                         Ok(file_name) => {
                             request = Some(DialogRequest::Load {
                                 file_type: *file_type,
-                                name: file_name,
+                                filename: file_name,
                             });
                             self.open = None;
                         }
@@ -504,7 +534,7 @@ impl SaveLoadMenu {
             DialogKind::Save => {
                 self.open = Some(OpenDialog::Save {
                     file_type: FileType { level, positioned },
-                    name: String::new(),
+                    filename: String::new(),
                     error: None,
                 });
             }
@@ -616,33 +646,34 @@ impl WithLayout<RulesConfig> {
     pub fn save_as(
         &self,
         file_type: FileType,
-        name: FileName,
+        filename: FileName,
+        ruleset_name: ContentName,
         description: Option<Description>,
         tags: Vec<Tag>,
     ) -> anyhow::Result<()> {
         let metadata = Metadata {
-            name: name.clone(),
+            name: ruleset_name,
             description,
             tags,
         };
         match file_type.level {
             ContentLevel::Poset => save_content_level(
                 file_type,
-                &name,
+                &filename,
                 metadata,
                 self.data.board.poset.clone(),
                 self.poset_layout.clone(),
             ),
             ContentLevel::Board => save_content_level(
                 file_type,
-                &name,
+                &filename,
                 metadata,
                 self.data.board.clone(),
                 self.poset_layout.clone(),
             ),
             ContentLevel::Rules => save_content_level(
                 file_type,
-                &name,
+                &filename,
                 metadata,
                 self.data.clone(),
                 self.poset_layout.clone(),
@@ -691,21 +722,32 @@ impl WithLayout<RulesConfig> {
         Ok(())
     }
 
-    pub fn save_last_rules_played(&self) -> anyhow::Result<()> {
-        Self::save_as(
-            self,
+    pub fn save_last_rules_played(
+        &self,
+        ruleset_name: ContentName,
+        description: Option<Description>,
+        tags: Vec<Tag>,
+    ) -> anyhow::Result<()> {
+        self.save_as(
             FileType {
                 level: ContentLevel::Rules,
                 positioned: true,
             },
-            FileName::try_from("last-played".to_string())?,
-            None,
-            vec![],
+            Self::default_last_rules_filename(),
+            ruleset_name,
+            description,
+            tags,
         )
     }
 
     pub fn load_from_filename(filename: &FileName) -> anyhow::Result<Self> {
-        FileType::new(ContentLevel::Rules, true).load_file(filename)
+        let file: SavedFile<WithLayout<RulesConfig>> =
+            FileType::new(ContentLevel::Rules, true).load_file(filename)?;
+        Ok(file.data)
+    }
+
+    pub fn default_last_rules_filename() -> FileName {
+        "last-played".to_string().try_into().unwrap()
     }
 }
 

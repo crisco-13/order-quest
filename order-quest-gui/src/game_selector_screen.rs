@@ -8,7 +8,7 @@ use crate::{
     board_renderer::poset_layout::{PosetLayout, WithLayout},
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
     players::show_player_role_combobox,
-    storage::contents::{ContentLevel, Description, FileName, LoadedContent, SaveLoadMenu},
+    storage::contents::{ContentLevel, ContentName, Description, LoadedContent, SaveLoadMenu},
 };
 
 #[derive(Clone)]
@@ -16,7 +16,7 @@ pub enum BoardSource {
     Generated(BoardGenerator),
     Loaded {
         board: WithLayout<BoardConfig>,
-        name: FileName,
+        content_name: ContentName,
         description: Option<Description>,
     },
 }
@@ -25,7 +25,7 @@ pub enum BoardSource {
 pub enum RulesSource {
     Loaded {
         rules: WithLayout<RulesConfig>,
-        name: FileName,
+        content_name: ContentName,
         description: Option<Description>,
     },
     Composed {
@@ -178,30 +178,33 @@ impl GameSelectorState {
                 crate::storage::contents::DialogRequest::Save { .. } => {
                     unreachable!()
                 }
-                crate::storage::contents::DialogRequest::Load { file_type, name } => {
-                    match file_type.load_content(&name) {
-                        Ok(content) => {
-                            if let Err(e) = self.apply_load(content) {
-                                self.last_error = Some(e.to_string());
-                            }
-                        }
-                        Err(e) => {
+                crate::storage::contents::DialogRequest::Load {
+                    file_type,
+                    filename,
+                } => match file_type.load_content(&filename) {
+                    Ok(content) => {
+                        if let Err(e) = self.apply_load(content) {
                             self.last_error = Some(e.to_string());
                         }
                     }
-                }
+                    Err(e) => {
+                        self.last_error = Some(e.to_string());
+                    }
+                },
             }
         }
     }
 
     fn show_source_info(&mut self, ui: &mut egui::Ui) {
         let (name, source_label) = match &self.rules_source {
-            RulesSource::Loaded { name, .. } => (name.to_string(), "Rules loaded"),
+            RulesSource::Loaded { content_name, .. } => (content_name.to_string(), "Rules loaded"),
             RulesSource::Composed { board, .. } => match board {
                 BoardSource::Generated(board_generator) => {
-                    (board_generator.label(), "Generating board")
+                    (board_generator.content_name(), "Generating board")
                 }
-                BoardSource::Loaded { name, .. } => (name.to_string(), "Board loaded"),
+                BoardSource::Loaded { content_name, .. } => {
+                    (content_name.to_string(), "Board loaded")
+                }
             },
         };
 
@@ -238,7 +241,7 @@ impl GameSelectorState {
             LoadedContent::PositionedBoard(saved_file) => {
                 let board_source = BoardSource::Loaded {
                     board: saved_file.data,
-                    name: saved_file.metadata.name,
+                    content_name: saved_file.metadata.name,
                     description: saved_file.metadata.description,
                 };
                 self.rules_source.set_board_source(board_source)
@@ -247,7 +250,7 @@ impl GameSelectorState {
             LoadedContent::PositionedRules(saved_file) => {
                 self.rules_source = RulesSource::Loaded {
                     rules: saved_file.data,
-                    name: saved_file.metadata.name,
+                    content_name: saved_file.metadata.name,
                     description: saved_file.metadata.description,
                 }
             }
@@ -309,7 +312,7 @@ impl BoardGenerator {
         }
     }
 
-    pub fn label(&self) -> String {
+    pub fn content_name(&self) -> String {
         match self {
             BoardGenerator::Hex { .. } => "Hex".to_string(),
             BoardGenerator::MnkStrong { .. } => "m-n-k".to_string(),

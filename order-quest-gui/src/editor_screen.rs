@@ -17,12 +17,13 @@ use crate::{
     },
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
     players::show_player_role_combobox,
-    storage::contents::{ContentLevel, DialogRequest, SaveLoadMenu},
+    storage::contents::{self, ContentLevel, DialogRequest, SaveLoadMenu},
 };
 
 #[derive(Debug, Default, Clone)]
 pub struct EditorState {
     pub rules: WithLayout<RulesConfig>,
+    pub ruleset_metadata: contents::Metadata,
 
     pub renderer: BoardRenderer,
     pub current_level: EditorLevel,
@@ -456,10 +457,23 @@ impl EditorState {
 
     fn handle_dialog_request(&mut self, request: DialogRequest) -> anyhow::Result<()> {
         match request {
-            DialogRequest::Save { file_type, name } => {
-                self.rules.clone().save_as(file_type, name, None, vec![])
+            DialogRequest::Save {
+                file_type,
+                filename,
+            } => {
+                let metadata = self.ruleset_metadata.clone();
+                self.rules.clone().save_as(
+                    file_type,
+                    filename,
+                    metadata.name,
+                    metadata.description,
+                    metadata.tags,
+                )
             }
-            DialogRequest::Load { file_type, name } => self.rules.load_as(file_type, &name),
+            DialogRequest::Load {
+                file_type,
+                filename,
+            } => self.rules.load_as(file_type, &filename),
         }
     }
 
