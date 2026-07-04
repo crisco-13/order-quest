@@ -8,7 +8,9 @@ use crate::{
     board_renderer::poset_layout::{PosetLayout, WithLayout},
     game_screen::{BoardConfig, EvaluatorConfig, RulesConfig},
     players::show_player_role_combobox,
-    storage::contents::{ContentLevel, ContentName, Description, LoadedContent, SaveLoadMenu, Tag},
+    storage::contents::{
+        self, ContentLevel, ContentName, Description, LoadedContent, SaveLoadMenu, Tag,
+    },
 };
 
 #[derive(Clone)]
@@ -16,7 +18,7 @@ pub enum BoardSource {
     Generated(BoardGenerator),
     Loaded {
         board: WithLayout<BoardConfig>,
-        content_name: ContentName,
+        board_name: ContentName,
         description: Option<Description>,
         tags: Vec<Tag>,
     },
@@ -26,7 +28,7 @@ pub enum BoardSource {
 pub enum RulesSource {
     Loaded {
         rules: WithLayout<RulesConfig>,
-        content_name: ContentName,
+        ruleset_name: ContentName,
         description: Option<Description>,
         tags: Vec<Tag>,
     },
@@ -38,6 +40,38 @@ pub enum RulesSource {
 }
 
 impl RulesSource {
+    pub fn construct_ruleset_metadata(&self) -> contents::Metadata {
+        match self {
+            RulesSource::Loaded {
+                ruleset_name,
+                description,
+                tags,
+                ..
+            } => contents::Metadata {
+                name: ruleset_name.to_owned(),
+                description: description.to_owned(),
+                tags: tags.to_owned(),
+            },
+            RulesSource::Composed { board, .. } => match board {
+                BoardSource::Generated(board_generator) => contents::Metadata {
+                    name: board_generator.content_name(),
+                    description: Some(board_generator.description()),
+                    tags: board_generator.tags(),
+                },
+                BoardSource::Loaded {
+                    board_name,
+                    description,
+                    tags,
+                    ..
+                } => contents::Metadata {
+                    name: board_name.to_owned(),
+                    description: description.to_owned(),
+                    tags: tags.to_owned(),
+                },
+            },
+        }
+    }
+
     fn new_from_board_source(board: BoardSource) -> Self {
         Self::Composed {
             board,
@@ -198,27 +232,19 @@ impl GameSelectorState {
     }
 
     fn show_source_info(&mut self, ui: &mut egui::Ui) {
-        let (name, source_label) = match &self.rules_source {
-            RulesSource::Loaded { content_name, .. } => (content_name, "Rules loaded"),
+        let metadata = self.rules_source.construct_ruleset_metadata();
+
+        let source_label = match &self.rules_source {
+            RulesSource::Loaded { .. } => "Rules loaded",
             RulesSource::Composed { board, .. } => match board {
-                BoardSource::Generated(board_generator) => {
-                    (&board_generator.content_name(), "Generating board")
-                }
-                BoardSource::Loaded { content_name, .. } => (content_name, "Board loaded"),
+                BoardSource::Generated(_) => "Generating board",
+                BoardSource::Loaded { .. } => "Board loaded",
             },
         };
 
-        ui.heading(format!("{}: {}", source_label, name));
+        ui.heading(format!("{}: {}", source_label, metadata.name));
 
-        let description = match &self.rules_source {
-            RulesSource::Loaded { description, .. } => description,
-            RulesSource::Composed { board, .. } => match board {
-                BoardSource::Generated(board_generator) => &Some(board_generator.description()),
-                BoardSource::Loaded { description, .. } => description,
-            },
-        };
-
-        if let Some(description) = description {
+        if let Some(description) = metadata.description {
             let job = egui::text::LayoutJob::single_section(
                 description.to_string(),
                 egui::TextFormat::default(),
@@ -226,14 +252,7 @@ impl GameSelectorState {
             ui.label(job);
         }
 
-        let tags = match &self.rules_source {
-            RulesSource::Loaded { tags, .. } => tags,
-            RulesSource::Composed { board, .. } => match board {
-                BoardSource::Generated(board_generator) => &board_generator.tags(),
-                BoardSource::Loaded { tags, .. } => tags,
-            },
-        };
-
+        let tags = metadata.tags;
         if !tags.is_empty() {
             let mut tags_text = String::from("tags: ");
             for tag in &tags[..tags.len() - 1] {
@@ -262,7 +281,7 @@ impl GameSelectorState {
             LoadedContent::PositionedBoard(saved_file) => {
                 let board_source = BoardSource::Loaded {
                     board: saved_file.data,
-                    content_name: saved_file.metadata.name,
+                    board_name: saved_file.metadata.name,
                     description: saved_file.metadata.description,
                     tags: saved_file.metadata.tags,
                 };
@@ -272,7 +291,7 @@ impl GameSelectorState {
             LoadedContent::PositionedRules(saved_file) => {
                 self.rules_source = RulesSource::Loaded {
                     rules: saved_file.data,
-                    content_name: saved_file.metadata.name,
+                    ruleset_name: saved_file.metadata.name,
                     description: saved_file.metadata.description,
                     tags: saved_file.metadata.tags,
                 }

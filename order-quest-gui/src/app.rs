@@ -198,19 +198,53 @@ impl GameApp {
     fn go_to_game_screen(&mut self) -> anyhow::Result<()> {
         match self.current_screen {
             Screen::MainMenu => {
-                self.game_state = GameScreenState::try_from(self.app_state.clone())?;
+                match WithLayout::<RulesConfig>::load_last_rules_played().map(|r| r.try_into()) {
+                    Ok(Ok(game_screen)) => self.game_state = game_screen,
+                    Ok(Err(e)) => {
+                        self.game_state = GameScreenState::default();
+                        self.game_state.last_error = Some(format!(
+                            "could not create a new game from loaded rules:\n{e}"
+                        ));
+                    }
+                    Err(e) => {
+                        self.game_state = GameScreenState::default();
+                        if e.downcast_ref::<std::io::Error>()
+                            .is_none_or(|io_err| io_err.kind() != std::io::ErrorKind::NotFound)
+                        {
+                            self.game_state.last_error =
+                                Some(format!("could not load last rules played:\n{e}"));
+                        }
+                    }
+                }
                 self.current_screen = Screen::Game;
             }
             Screen::GameSelector => {
                 let rules =
                     WithLayout::<RulesConfig>::from(self.game_selector_state.rules_source.clone());
-                let active_game = rules.data.try_into()?;
+                let active_game = rules.clone().data.try_into()?;
 
-                self.game_state = GameScreenState {
-                    active_game,
-                    poset_layout: rules.poset_layout,
-                    ..Default::default()
-                };
+                let metadata = self
+                    .game_selector_state
+                    .rules_source
+                    .construct_ruleset_metadata();
+                match rules.save_last_rules_played(metadata) {
+                    Ok(_) => {
+                        self.game_state = GameScreenState {
+                            active_game,
+                            poset_layout: rules.poset_layout,
+                            ..Default::default()
+                        };
+                    }
+                    Err(e) => {
+                        self.game_state = GameScreenState {
+                            active_game,
+                            poset_layout: rules.poset_layout,
+                            ..Default::default()
+                        };
+                        self.game_state.last_error =
+                            Some(format!("could not save last rules played:\n{e}"));
+                    }
+                }
 
                 self.current_screen = Screen::Game;
             }
@@ -224,6 +258,14 @@ impl GameApp {
                     }
                     GameScreenState::try_from(self.editor_state.clone())?
                 };
+                if let Err(e) = self
+                    .editor_state
+                    .rules
+                    .save_last_rules_played(self.editor_state.ruleset_metadata.to_owned())
+                {
+                    self.game_state.last_error =
+                        Some(format!("could not save last rules played:\n{e}"));
+                }
                 self.current_screen = Screen::Game;
             }
         }

@@ -746,22 +746,21 @@ impl WithLayout<RulesConfig> {
         Ok(())
     }
 
-    pub fn save_last_rules_played(
-        &self,
-        ruleset_name: ContentName,
-        description: Option<Description>,
-        tags: Vec<Tag>,
-    ) -> anyhow::Result<()> {
+    pub fn save_last_rules_played(&self, metadata: Metadata) -> anyhow::Result<()> {
         self.save_as(
             FileType {
                 level: ContentLevel::Rules,
                 positioned: true,
             },
             Self::default_last_rules_filename(),
-            ruleset_name,
-            description,
-            tags,
+            metadata.name,
+            metadata.description,
+            metadata.tags,
         )
+    }
+
+    pub fn load_last_rules_played() -> anyhow::Result<Self> {
+        Self::load_from_filename(&Self::default_last_rules_filename())
     }
 
     pub fn load_from_filename(filename: &FileName) -> anyhow::Result<Self> {

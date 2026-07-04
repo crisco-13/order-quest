@@ -18,14 +18,13 @@ use crate::{
         poset_layout::{BoardPosition, Poset, PosetLayout, WithLayout},
     },
     editor_screen::EditorState,
+    game_selector_screen::BoardGenerator,
     players::{
         AgentType, AiConfig, ControllerKind, ControllerSelectionState, HeuristicConfig,
         PlayerController, PlayerControllerConfig,
     },
-    storage::persistence::AppState,
 };
 
-#[derive(Default)]
 pub struct GameScreenState {
     pub active_game: ActiveGame,
     pub controller_selection: ControllerSelectionState,
@@ -427,34 +426,6 @@ impl TryFrom<WithLayout<RulesConfig>> for GameScreenState {
     }
 }
 
-impl TryFrom<AppState> for GameScreenState {
-    type Error = anyhow::Error;
-
-    fn try_from(app: AppState) -> Result<Self, Self::Error> {
-        let rules: WithLayout<RulesConfig> = if let Some(filename) = app.last_rules_name {
-            WithLayout::<RulesConfig>::load_from_filename(&filename)?
-        } else {
-            let board = app.last_board_generator.generate();
-            WithLayout {
-                data: RulesConfig {
-                    board: board.data,
-                    first_player_role: app.last_player_roles[0],
-                    second_player_role: app.last_player_roles[1],
-                },
-                poset_layout: board.poset_layout,
-            }
-        };
-
-        let active_game = rules.data.try_into()?;
-
-        Ok(GameScreenState {
-            active_game,
-            poset_layout: rules.poset_layout,
-            ..Default::default()
-        })
-    }
-}
-
 impl TryFrom<EditorState> for GameScreenState {
     type Error = GameError;
 
@@ -467,6 +438,33 @@ impl TryFrom<EditorState> for GameScreenState {
             renderer: editor.renderer,
             ..Default::default()
         })
+    }
+}
+
+impl Default for GameScreenState {
+    fn default() -> Self {
+        let board = BoardGenerator::default_connect_four().generate();
+        let rules = WithLayout::<RulesConfig> {
+            data: RulesConfig {
+                board: board.data,
+                first_player_role: PlayerRole::default(),
+                second_player_role: PlayerRole::default(),
+            },
+            poset_layout: board.poset_layout,
+        };
+        let active_game: ActiveGame = rules.data.try_into().unwrap();
+
+        Self {
+            active_game,
+            controllers: HashMap::new(),
+            controller_selection: ControllerSelectionState::default(),
+            editing_player: None,
+            ai_state: None,
+            poset_layout: rules.poset_layout,
+            renderer: BoardRenderer::default(),
+            renderer_fit: false,
+            last_error: None,
+        }
     }
 }
 
@@ -597,12 +595,6 @@ impl ActiveGame {
         let winning_set = None;
 
         NodePainter::new(hovered_node, selected, claimed, source_node, winning_set)
-    }
-}
-
-impl Default for ActiveGame {
-    fn default() -> Self {
-        Self::ExplicitSets(poset_game::examples::mnk::m_n_k_strong(7, 6, 4, true))
     }
 }
 
