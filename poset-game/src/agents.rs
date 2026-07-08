@@ -3,6 +3,8 @@ use crate::{
     pattern::PatternEvaluator,
 };
 
+pub mod heuristics;
+pub mod minimax;
 pub mod random;
 
 /// An AI agent that can choose a move in a given game state.

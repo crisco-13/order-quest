@@ -51,6 +51,13 @@ impl ExplicitSets {
         self.as_vec().iter().filter(|set| set.contains_pos(pos))
     }
 
+    pub fn sets_containing_count(&self, pos: &Position) -> usize {
+        self.as_vec()
+            .iter()
+            .filter(|set| set.contains_pos(pos))
+            .count()
+    }
+
     /// Returns a reference to the winning set identified by `id`, if it exists.
     pub fn get_set(&self, id: &WinningSetId) -> Option<&WinningSet> {
         self.0.get(id.index())
@@ -450,8 +457,6 @@ impl Game<ExplicitSets> {
         &self,
         player_id: PlayerId,
     ) -> impl Iterator<Item = WinningSetId> {
-        self.state()
-            .pattern_eval()
-            .achievable_set_ids_for(player_id)
+        self.evaluator_state().achievable_set_ids_for(player_id)
     }
 }
