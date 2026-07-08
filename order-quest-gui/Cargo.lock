@@ -2334,6 +2334,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "order-quest"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "auto_enums",
+ "colourado",
+ "directories",
+ "eframe",
+ "egui",
+ "epaint",
+ "poset-game",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "ordered-float"
 version = "5.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2350,22 +2366,6 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
-]
-
-[[package]]
-name = "orderquest"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "auto_enums",
- "colourado",
- "directories",
- "eframe",
- "egui",
- "epaint",
- "poset-game",
- "ron",
- "serde",
 ]
 
 [[package]]
