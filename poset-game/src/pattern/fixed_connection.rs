@@ -17,6 +17,8 @@ use crate::{
 
 #[derive(Debug, Error)]
 pub enum FixedConnectionError {
+    #[error("neither player has terminal nodes")]
+    NoTerminalNodes,
     #[error("Player {0} has fewer than 2 terminal nodes")]
     NotEnoughTerminalNodes(PlayerId),
     #[error("terminal position {0} appears multiple times for Player {1}")]
@@ -45,12 +47,12 @@ impl FixedConnection {
         &self.terminal_nodes
     }
 
-    pub fn neighbor_edges(&self) -> Vec<(Position, Position)> {
+    pub fn neighbor_edges(&self) -> Vec<[Position; 2]> {
         self.graph
             .edge_indices()
             .map(|e| {
                 let (a, b) = self.graph.edge_endpoints(e).unwrap();
-                (self.graph[a], self.graph[b])
+                [self.graph[a], self.graph[b]]
             })
             .collect()
     }
@@ -99,30 +101,26 @@ pub struct FixedConnectionState {
 
 impl FixedConnectionState {
     /// Returns the union find associated to a player.
-    ///
-    /// **Panics** if the player has no associated union find.
-    fn player_union_find(&self, player_id: &PlayerId) -> &UnionFind<NodeIndex> {
-        self.union_finds.get(player_id).unwrap()
+    fn player_union_find(&self, player_id: &PlayerId) -> Option<&UnionFind<NodeIndex>> {
+        self.union_finds.get(player_id)
     }
 
-    /// Returns the mutable union find associated to a player.
-    ///
-    /// **Panics** if the player has no associated union find.
-    fn player_union_find_mut(&mut self, player_id: &PlayerId) -> &mut UnionFind<NodeIndex> {
-        self.union_finds.get_mut(player_id).unwrap()
+    /// Returns the mutable union find associated to a player if any.
+    fn player_union_find_mut(&mut self, player_id: &PlayerId) -> Option<&mut UnionFind<NodeIndex>> {
+        self.union_finds.get_mut(player_id)
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FixedConnectionConfig {
     terminal_nodes: HashMap<PlayerId, HashSet<Position>>,
-    edges: Vec<(Position, Position)>,
+    edges: Vec<[Position; 2]>,
 }
 
 impl FixedConnectionConfig {
     pub fn new(
         terminal_nodes: HashMap<PlayerId, HashSet<Position>>,
-        edges: Vec<(Position, Position)>,
+        edges: Vec<[Position; 2]>,
     ) -> Self {
         Self {
             terminal_nodes,
@@ -141,17 +139,34 @@ impl FixedConnectionConfig {
         &self.terminal_nodes
     }
 
-    pub fn edges(&self) -> &[(Position, Position)] {
+    pub fn terminal_nodes_mut(&mut self) -> &mut HashMap<PlayerId, HashSet<Position>> {
+        &mut self.terminal_nodes
+    }
+
+    pub fn edges(&self) -> &Vec<[Position; 2]> {
         &self.edges
+    }
+
+    pub fn push_edge(&mut self, a: Position, b: Position) {
+        if a == b {
+            return;
+        }
+        self.edges.push([a, b])
+    }
+
+    pub fn assign_terminal_node(&mut self, pos: Position, player_id: PlayerId) {
+        if let Some(set) = self.terminal_nodes.get_mut(&player_id) {
+            set.insert(pos);
+        } else {
+            self.terminal_nodes.insert(player_id, HashSet::new());
+            self.terminal_nodes.get_mut(&player_id).unwrap().insert(pos);
+        }
     }
 }
 
 impl Default for FixedConnectionConfig {
     fn default() -> Self {
-        Self {
-            terminal_nodes: Default::default(),
-            edges: Default::default(),
-        }
+        Self::new_empty()
     }
 }
 
@@ -175,7 +190,9 @@ impl PatternEvaluator for FixedConnection {
             return BoardEvaluation::Ongoing;
         }
 
-        let union_find = state.player_union_find(&player.id());
+        let Some(union_find) = state.player_union_find(&player.id()) else {
+            return BoardEvaluation::Ongoing;
+        };
 
         let n_idx = *self.get_node_index(&pos);
         let pos_rep = union_find.find(n_idx);
@@ -199,7 +216,9 @@ impl PatternEvaluator for FixedConnection {
         claimed_pos: &HashMap<Position, Player>,
         state: &mut Self::State,
     ) {
-        let union_find = state.player_union_find_mut(&player.id());
+        let Some(union_find) = state.player_union_find_mut(&player.id()) else {
+            return;
+        };
 
         for n_idx in self.pos_neighbors(&pos) {
             let n_pos = self.get_pos(n_idx);
@@ -232,6 +251,10 @@ impl PatternEvaluator for FixedConnection {
         Self: Sized,
     {
         let (terminal_nodes, edges) = (config.terminal_nodes, config.edges);
+
+        if terminal_nodes.is_empty() {
+            return Err(FixedConnectionError::NoTerminalNodes);
+        }
 
         for (player, nodes) in &terminal_nodes {
             if nodes.len() < 2 {
@@ -276,14 +299,14 @@ impl PatternEvaluator for FixedConnection {
             node_indices.insert(*pos, idx);
         }
 
-        for (a, b) in edges {
+        for [a, b] in edges {
             let idx_a = node_indices
                 .get(&a)
                 .ok_or(FixedConnectionError::InvalidEdge(a, b))?;
             let idx_b = node_indices
                 .get(&b)
                 .ok_or(FixedConnectionError::InvalidEdge(a, b))?;
-            graph.add_edge(*idx_a, *idx_b, ());
+            graph.update_edge(*idx_a, *idx_b, ());
         }
 
         if petgraph::algo::connected_components(&graph) != 1 {
