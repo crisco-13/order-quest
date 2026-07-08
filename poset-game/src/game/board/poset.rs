@@ -1,6 +1,9 @@
 use std::{collections::HashMap, hash::Hash};
 
-use petgraph::{graph::NodeIndex, prelude::DiGraph};
+use petgraph::{
+    graph::NodeIndex,
+    prelude::{DiGraph, StableDiGraph},
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -34,7 +37,7 @@ pub enum PosetError {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(into = "PosetData<T>", try_from = "PosetData<T>")]
 pub struct Poset<T: Eq + Hash + Clone> {
-    cover_graph: DiGraph<T, ()>,
+    cover_graph: StableDiGraph<T, ()>,
     node_indices: HashMap<T, NodeIndex>,
 }
 
@@ -42,7 +45,7 @@ impl<T: Eq + Hash + Clone> Poset<T> {
     /// Creates an empty `Poset` with no elements or cover relations.
     pub fn new() -> Self {
         Self {
-            cover_graph: DiGraph::new(),
+            cover_graph: StableDiGraph::new(),
             node_indices: HashMap::new(),
         }
     }
@@ -151,7 +154,7 @@ impl<T: Eq + Hash + Clone> Poset<T> {
     /// This is useful for performance when the final size of the poset is known in advance,
     /// as it reduces reallocations during construction.
     pub fn with_capacity(n_elements: usize, n_covers: usize) -> Self {
-        let cover_graph = DiGraph::with_capacity(n_elements, n_covers);
+        let cover_graph = StableDiGraph::with_capacity(n_elements, n_covers);
         let node_indices = HashMap::with_capacity(n_elements);
 
         Self {
