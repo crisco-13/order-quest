@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     game::{
@@ -9,17 +9,7 @@ use crate::{
     pattern::fixed_connection::{FixedConnection, FixedConnectionConfig},
 };
 
-/// Creates a standard Hex game on an `size × size` board.
-///
-/// Player A (left‑to‑right) and Player B (top‑to‑bottom) are both Makers.
-/// The board is a flat antichain (all positions available from the start).
-///
-/// # Panics
-///
-/// Panics if `size == 0` or if the internal construction fails (which indicates a bug).
-pub fn hex(size: usize) -> Game<FixedConnection> {
-    assert!(size > 0, "Hex board size must be positive");
-
+pub fn hex_board_config(size: usize) -> (Poset<Position>, FixedConnectionConfig) {
     let n = size;
     let n_cells = n * n;
 
@@ -54,52 +44,68 @@ pub fn hex(size: usize) -> Game<FixedConnection> {
             if r > 0 {
                 let nb = (r - 1) * n + c;
                 if nb > idx {
-                    edges.push((pos, Position::from(nb)));
+                    edges.push([pos, Position::from(nb)]);
                 }
             }
             if r > 0 && c + 1 < n {
                 let nb = (r - 1) * n + c + 1;
                 if nb > idx {
-                    edges.push((pos, Position::from(nb)));
+                    edges.push([pos, Position::from(nb)]);
                 }
             }
             if c > 0 {
                 let nb = r * n + c - 1;
                 if nb > idx {
-                    edges.push((pos, Position::from(nb)));
+                    edges.push([pos, Position::from(nb)]);
                 }
             }
             if c + 1 < n {
                 let nb = r * n + c + 1;
                 if nb > idx {
-                    edges.push((pos, Position::from(nb)));
+                    edges.push([pos, Position::from(nb)]);
                 }
             }
             if r + 1 < n && c > 0 {
                 let nb = (r + 1) * n + c - 1;
                 if nb > idx {
-                    edges.push((pos, Position::from(nb)));
+                    edges.push([pos, Position::from(nb)]);
                 }
             }
             if r + 1 < n {
                 let nb = (r + 1) * n + c;
                 if nb > idx {
-                    edges.push((pos, Position::from(nb)));
+                    edges.push([pos, Position::from(nb)]);
                 }
             }
         }
     }
 
     for r in 0..n {
-        edges.push((left_virtual, Position::from(r * n)));
-        edges.push((right_virtual, Position::from(r * n + (n - 1))));
+        edges.push([left_virtual, Position::from(r * n)]);
+        edges.push([right_virtual, Position::from(r * n + (n - 1))]);
     }
     for c in 0..n {
-        edges.push((top_virtual, Position::from(c))); // top row
-        edges.push((bottom_virtual, Position::from((n - 1) * n + c)));
+        edges.push([top_virtual, Position::from(c)]); // top row
+        edges.push([bottom_virtual, Position::from((n - 1) * n + c)]);
     }
 
     let fixed_conn_config = FixedConnectionConfig::new(terminal_nodes, edges);
+
+    (poset, fixed_conn_config)
+}
+
+/// Creates a standard Hex game on an `size × size` board.
+///
+/// Player A (left‑to‑right) and Player B (top‑to‑bottom) are both Makers.
+/// The board is a flat antichain (all positions available from the start).
+///
+/// # Panics
+///
+/// Panics if `size == 0` or if the internal construction fails (which indicates a bug).
+pub fn hex(size: usize) -> Game<FixedConnection> {
+    assert!(size > 0, "Hex board size must be positive");
+
+    let (poset, fixed_conn_config) = hex_board_config(size);
 
     let board = GameBoard::new(fixed_conn_config, poset).expect("Hex board should be valid");
 
