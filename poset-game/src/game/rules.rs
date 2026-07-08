@@ -235,6 +235,14 @@ impl std::fmt::Display for PlayerRole {
 pub struct PlayerId(u8);
 
 impl PlayerId {
+    pub fn first_id() -> Self {
+        0.into()
+    }
+
+    pub fn second_id() -> Self {
+        1.into()
+    }
+
     /// Returns `true` if this is the ID of the first player (ID 0).
     pub fn is_first(&self) -> bool {
         self.0 == 0
