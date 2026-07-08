@@ -13,4 +13,4 @@ egui = { version = "0.34.3", features = ["serde"] }
 epaint = "0.34.3"
 poset-game = { path = "../poset-game" }
 ron = "0.12.1"
-serde = { version = "1.0.228", features = ["derive"] }
+serde = { workspace = true }
