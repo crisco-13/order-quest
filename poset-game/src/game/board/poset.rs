@@ -1,8 +1,13 @@
-use std::{collections::HashMap, hash::Hash};
+use std::{
+    collections::{HashMap, VecDeque},
+    hash::Hash,
+};
 
 use petgraph::{
     graph::NodeIndex,
     prelude::{DiGraph, StableDiGraph},
+    unionfind::UnionFind,
+    visit::NodeIndexable,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -354,6 +359,108 @@ impl<T: Eq + Hash + Clone> Poset<T> {
         self.elements()
             .flat_map(|e| self.cover_set(e).unwrap().map(move |cover| (e, cover)))
     }
+
+    fn connected_components_nodes(&self) -> Vec<Vec<NodeIndex>> {
+        let mut components: Vec<Vec<NodeIndex>> = Vec::new();
+        let mut node_sets = UnionFind::new(self.cover_graph.node_bound());
+
+        for e in self.cover_graph.edge_indices() {
+            let (a, b) = self.cover_graph.edge_endpoints(e).unwrap();
+            node_sets.union(a, b);
+        }
+
+        let mut reps_seen: HashMap<NodeIndex, usize> = HashMap::new();
+
+        for n in self.cover_graph.node_indices() {
+            let nrep = node_sets.find(n);
+            if let Some(rep_index) = reps_seen.get(&nrep) {
+                components[*rep_index].push(n);
+            } else {
+                reps_seen.insert(nrep, components.len());
+                components.push(vec![n]);
+            }
+        }
+
+        components
+    }
+
+    fn component_layers(&self, component_nodes: &Vec<NodeIndex>) -> Layering<T> {
+        let mut in_degrees = HashMap::new();
+        for &node in component_nodes {
+            let d = self
+                .cover_graph
+                .neighbors_directed(node, petgraph::Direction::Incoming)
+                .count();
+            in_degrees.insert(node, d);
+        }
+
+        let mut layer_map = HashMap::new();
+        let mut queue = VecDeque::new();
+        for node in component_nodes {
+            if in_degrees[node] == 0 {
+                layer_map.insert(*node, 0);
+                queue.push_back(*node);
+            }
+        }
+
+        let mut layers = Vec::new();
+
+        while let Some(node) = queue.pop_front() {
+            let node_layer = layer_map[&node];
+
+            if layers.len() <= node_layer {
+                layers.resize_with(node_layer + 1, Vec::new);
+            }
+            let element = self
+                .cover_graph
+                .node_weight(node)
+                .expect("node index should be valid")
+                .to_owned();
+            layers[node_layer].push(element);
+
+            for neighbor in self
+                .cover_graph
+                .neighbors_directed(node, petgraph::Direction::Outgoing)
+            {
+                let candidate = node_layer + 1;
+                let entry = layer_map.entry(neighbor).or_insert(0);
+                if *entry < candidate {
+                    *entry = candidate;
+                }
+
+                let new_degree = in_degrees.get_mut(&neighbor).unwrap();
+                *new_degree -= 1;
+                if *new_degree == 0 {
+                    queue.push_back(neighbor);
+                }
+            }
+        }
+
+        Layering { layers }
+    }
+
+    /// Computes a layer decomposition of the poset's cover graph connected components.
+    ///
+    /// The cover graph is partitioned into connected components using undirected
+    /// connectivity (i.e., edges are treated as undirected when forming components).
+    /// For each component, nodes are assigned integer layers by repeatedly placing
+    /// currently-zero-in-degree nodes into the next available layer.
+    ///
+    /// The resulting layering corresponds to a longest-path layering from component
+    /// sources: for every cover edge `u -> v`, the layer index of `v` is greater than
+    /// or equal to the layer index of `u` plus 1, and among all valid assignments this
+    /// yields the maximum possible layer indices.
+    pub fn layers(&self) -> Vec<Layering<T>> {
+        let mut layers = Vec::new();
+
+        let components = self.connected_components_nodes();
+
+        for component in &components {
+            layers.push(self.component_layers(component));
+        }
+
+        layers
+    }
 }
 
 impl<T: Eq + Hash + Clone> Default for Poset<T> {
@@ -380,6 +487,40 @@ impl<T: Clone + Eq + Hash> TryFrom<PosetData<T>> for Poset<T> {
             return Err(PosetError::RedundantPathDetected);
         }
         Ok(poset)
+    }
+}
+
+/// A layer decomposition of a poset’s cover graph connected component.
+///
+///  Instances of this type store an assignment of poset elements into integer
+///  “layers” such that cover-graph edges go from lower layers to higher
+///  layers (i.e., layers form a valid topological layering for that decomposition).
+#[derive(Debug, Clone)]
+pub struct Layering<T> {
+    layers: Vec<Vec<T>>,
+}
+
+impl<T> Layering<T> {
+    /// Returns the layers of this decomposition.
+    ///
+    /// `layers()[i]` contains the elements assigned to layer `i`.
+    pub fn layers(&self) -> &Vec<Vec<T>> {
+        &self.layers
+    }
+
+    /// Returns the number of layers.
+    pub fn height(&self) -> usize {
+        self.layers.len()
+    }
+
+    /// Returns an iterator over the sizes of each layer, in increasing layer index order.
+    pub fn layer_sizes(&self) -> impl Iterator<Item = usize> + '_ {
+        self.layers.iter().map(Vec::len)
+    }
+
+    /// Returns the maximum number of elements in any single computed layer.
+    pub fn width_lower_bound(&self) -> usize {
+        self.layer_sizes().max().unwrap_or(0)
     }
 }
 
