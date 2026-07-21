@@ -604,6 +604,71 @@ impl<T: Eq + Hash + Clone> LayeringGraph<T> {
     pub fn predecessors(&self) -> &HashMap<LayerNode<T>, Vec<LayerNode<T>>> {
         &self.predecessors
     }
+
+    pub fn order_layering(&mut self, n_iterations: usize) {
+        let mut best_order = self.layering.clone();
+        let mut best_count = self.total_crossings_count();
+
+        for i in 0..n_iterations {
+            self.order_layer_sweep(i % 2 == 0);
+
+            let count = self.total_crossings_count();
+            if count < best_count {
+                best_count = count;
+                best_order = self.layering.clone();
+            } else {
+                self.layering = best_order.clone();
+            }
+        }
+    }
+
+    /// Order all layers sweeping from bottom to top or top to bottom.
+    fn order_layer_sweep(&mut self, down_sweep: bool) {
+        if down_sweep {
+            for i in 0..self.layering.height() - 1 {
+                let mut index_map = HashMap::with_capacity(self.layering.layers[i].len());
+                for (i, e) in self.layering.layers[i].iter().enumerate() {
+                    index_map.insert(e.clone(), i);
+                }
+
+                barycenter_sort(
+                    &mut self.layering.layers[i + 1],
+                    &self.successors,
+                    &self.predecessors,
+                    &index_map,
+                    true,
+                );
+            }
+        } else {
+            for i in (1..self.layering.height()).rev() {
+                let mut index_map = HashMap::with_capacity(self.layering.layers[i].len());
+                for (i, e) in self.layering.layers[i].iter().enumerate() {
+                    index_map.insert(e.clone(), i);
+                }
+
+                barycenter_sort(
+                    &mut self.layering.layers[i - 1],
+                    &self.successors,
+                    &self.predecessors,
+                    &index_map,
+                    false,
+                );
+            }
+        }
+    }
+
+    /// Count all edge crossings in the layering
+    fn total_crossings_count(&self) -> u64 {
+        let mut crossings = 0;
+        for i in 0..self.layering.height() - 1 {
+            crossings += layer_crossings_count(
+                &self.layering.layers[i],
+                &self.layering.layers[i + 1],
+                self.predecessors(),
+            )
+        }
+        crossings
+    }
 }
 
 /// A layer decomposition of a poset’s cover graph connected component.
@@ -638,6 +703,102 @@ impl<T> Layering<T> {
     pub fn width_lower_bound(&self) -> usize {
         self.layer_sizes().max().unwrap_or(0)
     }
+}
+
+/// Sort a layer according to the barycenter heuristic
+fn barycenter_sort<T: Eq + Hash + Clone>(
+    evaluated_layer: &mut [LayerNode<T>],
+    successors_map: &HashMap<LayerNode<T>, Vec<LayerNode<T>>>,
+    predecessors_map: &HashMap<LayerNode<T>, Vec<LayerNode<T>>>,
+    index_map: &HashMap<LayerNode<T>, usize>,
+    fixed_is_below: bool,
+) {
+    let mut with_barycenters: Vec<(LayerNode<T>, f32)> = evaluated_layer
+        .iter()
+        .map(|e| {
+            let positions: Vec<usize> = if fixed_is_below {
+                predecessors_map[e]
+                    .iter()
+                    .filter_map(|n| index_map.get(n).copied())
+                    .collect()
+            } else {
+                successors_map[e]
+                    .iter()
+                    .filter_map(|n| index_map.get(n).copied())
+                    .collect()
+            };
+
+            let barycenter = if positions.is_empty() {
+                f32::NAN
+            } else {
+                positions.iter().sum::<usize>() as f32 / positions.len() as f32
+            };
+
+            (e.clone(), barycenter)
+        })
+        .collect();
+
+    with_barycenters.sort_unstable_by(|(_, a), (_, b)| a.total_cmp(b));
+
+    for (slot, (element, _)) in evaluated_layer.iter_mut().zip(with_barycenters) {
+        *slot = element;
+    }
+}
+
+/// Count edge crossings between two layers
+fn layer_crossings_count<T: Eq + Hash + Clone>(
+    fixed_layer: &[LayerNode<T>],
+    evaluated_layer: &[LayerNode<T>],
+    predecessors_map: &HashMap<LayerNode<T>, Vec<LayerNode<T>>>,
+) -> u64 {
+    let mut index_map = HashMap::with_capacity(fixed_layer.len());
+    for (i, e) in fixed_layer.iter().enumerate() {
+        index_map.insert(e.clone(), i);
+    }
+
+    let mut covers_positions: Vec<usize> = Vec::new();
+
+    for element in evaluated_layer {
+        let mut positions: Vec<_> = predecessors_map[element]
+            .iter()
+            .filter_map(|n| index_map.get(n))
+            .collect();
+
+        positions.sort_unstable();
+
+        covers_positions.extend(positions);
+    }
+
+    inversions_count(&mut covers_positions)
+}
+
+/// Count inversions of an array of indices with merge sort.
+fn inversions_count(arr: &mut [usize]) -> u64 {
+    let n = arr.len();
+    if n <= 1 {
+        return 0;
+    }
+    let mid = n / 2;
+    let mut left = arr[..mid].to_vec();
+    let mut right = arr[mid..].to_vec();
+
+    let mut inv = inversions_count(&mut left) + inversions_count(&mut right);
+
+    let mut i = 0;
+    let mut j = 0;
+
+    for k in 0..n {
+        if i < left.len() && (j >= right.len() || left[i] <= right[j]) {
+            arr[k] = left[i];
+            i += 1;
+        } else {
+            arr[k] = right[j];
+            j += 1;
+            inv += (left.len() - 1) as u64;
+        }
+    }
+
+    inv
 }
 
 /// A canonical representation for a poset data structure.
