@@ -384,7 +384,7 @@ impl<T: Eq + Hash + Clone> Poset<T> {
         components
     }
 
-    fn component_layers(&self, component_nodes: &Vec<NodeIndex>) -> Layering<T> {
+    fn component_layering(&self, component_nodes: &Vec<NodeIndex>) -> Layering<LayerNode<T>> {
         let mut in_degrees = HashMap::new();
         for &node in component_nodes {
             let d = self
@@ -416,7 +416,7 @@ impl<T: Eq + Hash + Clone> Poset<T> {
                 .node_weight(node)
                 .expect("node index should be valid")
                 .to_owned();
-            layers[node_layer].push(element);
+            layers[node_layer].push(LayerNode::Real(element));
 
             for neighbor in self
                 .cover_graph
@@ -439,27 +439,108 @@ impl<T: Eq + Hash + Clone> Poset<T> {
         Layering { layers }
     }
 
-    /// Computes a layer decomposition of the poset's cover graph connected components.
+    fn component_layering_graph(&self, component_nodes: &Vec<NodeIndex>) -> LayeringGraph<T> {
+        let mut layering = self.component_layering(component_nodes);
+
+        let mut layer_map: HashMap<T, usize> = HashMap::new();
+        for (layer_idx, layer) in layering.layers.iter().enumerate() {
+            for layer_node in layer.iter() {
+                if let LayerNode::Real(node) = layer_node {
+                    layer_map.insert(node.clone(), layer_idx);
+                }
+            }
+        }
+
+        let mut virtual_id_counter = 0;
+        let mut successors: HashMap<LayerNode<T>, Vec<LayerNode<T>>> = HashMap::new();
+        let mut predecessors: HashMap<LayerNode<T>, Vec<LayerNode<T>>> = HashMap::new();
+
+        for &node_idx in component_nodes {
+            let node = self.cover_graph[node_idx].clone();
+            let node_layer = layer_map[&node];
+            for succesor in self.cover_set(&node).unwrap() {
+                let succesor_layer = layer_map[succesor];
+
+                let from_node = LayerNode::Real(node.clone());
+                let to_node = LayerNode::Real(succesor.clone());
+
+                if succesor_layer > node_layer + 1 {
+                    let mut current = from_node.clone();
+
+                    for layer_idx in (node_layer + 1)..succesor_layer {
+                        let virtual_node = LayerNode::<T>::Virtual(virtual_id_counter.into());
+                        virtual_id_counter += 1;
+
+                        layering.layers[layer_idx].push(virtual_node.clone());
+
+                        successors
+                            .entry(current.clone())
+                            .or_default()
+                            .push(virtual_node.clone());
+                        predecessors
+                            .entry(virtual_node.clone())
+                            .or_default()
+                            .push(current.clone());
+
+                        current = virtual_node;
+                    }
+
+                    successors
+                        .entry(current.clone())
+                        .or_default()
+                        .push(to_node.clone());
+                    predecessors
+                        .entry(to_node)
+                        .or_default()
+                        .push(current.clone());
+                } else if succesor_layer == node_layer + 1 {
+                    successors
+                        .entry(from_node.clone())
+                        .or_default()
+                        .push(to_node.clone());
+                    predecessors.entry(to_node).or_default().push(from_node);
+                }
+            }
+        }
+
+        LayeringGraph {
+            layering,
+            successors,
+            predecessors,
+        }
+    }
+
+    /// Computes a layered decomposition of the poset’s cover graph connected components.
     ///
     /// The cover graph is partitioned into connected components using undirected
     /// connectivity (i.e., edges are treated as undirected when forming components).
-    /// For each component, nodes are assigned integer layers by repeatedly placing
-    /// currently-zero-in-degree nodes into the next available layer.
     ///
-    /// The resulting layering corresponds to a longest-path layering from component
-    /// sources: for every cover edge `u -> v`, the layer index of `v` is greater than
-    /// or equal to the layer index of `u` plus 1, and among all valid assignments this
-    /// yields the maximum possible layer indices.
-    pub fn layers(&self) -> Vec<Layering<T>> {
-        let mut layers = Vec::new();
+    /// For each component, nodes are assigned integer layer indices by repeatedly
+    /// placing currently-zero-in-degree nodes into the next available layer
+    /// (a longest-path layering from component sources).
+    ///
+    /// In addition to assigning integer layers, this constructs a `LayeringGraph`
+    /// that represents the cover relations between consecutive layers:
+    ///
+    /// - For each cover edge `u -> v`, if `layer(v) == layer(u) + 1`, the edge
+    ///   is represented directly.
+    /// - If `layer(v) > layer(u) + 1`, the relation is “stretched” across the
+    ///   intervening layers by inserting virtual nodes, so that edges only connect
+    ///   adjacent layer indices.
+    ///
+    /// The resulting integer layering satisfies: for every cover edge `u -> v`,
+    /// `layer(v) >= layer(u) + 1`, and among all valid assignments it yields the
+    /// maximum possible layer indices.
+    pub fn layering_graph(&self) -> Vec<LayeringGraph<T>> {
+        let mut layering = Vec::new();
 
         let components = self.connected_components_nodes();
 
         for component in &components {
-            layers.push(self.component_layers(component));
+            layering.push(self.component_layering_graph(component));
         }
 
-        layers
+        layering
     }
 }
 
@@ -487,6 +568,41 @@ impl<T: Clone + Eq + Hash> TryFrom<PosetData<T>> for Poset<T> {
             return Err(PosetError::RedundantPathDetected);
         }
         Ok(poset)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct VirtualId(usize);
+
+impl From<usize> for VirtualId {
+    fn from(value: usize) -> Self {
+        Self(value)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum LayerNode<T> {
+    Real(T),
+    Virtual(VirtualId),
+}
+
+pub struct LayeringGraph<T: Eq + Hash + Clone> {
+    layering: Layering<LayerNode<T>>,
+    successors: HashMap<LayerNode<T>, Vec<LayerNode<T>>>,
+    predecessors: HashMap<LayerNode<T>, Vec<LayerNode<T>>>,
+}
+
+impl<T: Eq + Hash + Clone> LayeringGraph<T> {
+    pub fn layering(&self) -> &Layering<LayerNode<T>> {
+        &self.layering
+    }
+
+    pub fn successors(&self) -> &HashMap<LayerNode<T>, Vec<LayerNode<T>>> {
+        &self.successors
+    }
+
+    pub fn predecessors(&self) -> &HashMap<LayerNode<T>, Vec<LayerNode<T>>> {
+        &self.predecessors
     }
 }
 
