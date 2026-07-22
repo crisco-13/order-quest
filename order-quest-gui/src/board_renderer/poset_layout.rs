@@ -20,6 +20,7 @@ pub enum PosetLayout {
     Free {
         positions: HashMap<BoardPosition, CanvasPos>,
         node_shape: NodeShape,
+        edge_bends: HashMap<(BoardPosition, BoardPosition), Vec<CanvasPos>>,
     },
     SquareGrid {
         positions: HashMap<BoardPosition, [i32; 2]>,
@@ -40,6 +41,7 @@ impl PosetLayout {
         Self::Free {
             positions: HashMap::default(),
             node_shape: NodeShape::default(),
+            edge_bends: HashMap::default(),
         }
     }
 
@@ -69,65 +71,33 @@ impl PosetLayout {
 
     pub fn node_shape(&self) -> &NodeShape {
         match self {
-            PosetLayout::Free {
-                positions: _,
-                node_shape,
-            } => node_shape,
-            PosetLayout::SquareGrid {
-                positions: _,
-                spacing: _,
-                orientation: _,
-                node_shape,
-            } => node_shape,
-            PosetLayout::HexGrid {
-                positions: _,
-                spacing: _,
-                orientation: _,
-                node_shape,
-            } => node_shape,
+            PosetLayout::Free { node_shape, .. } => node_shape,
+            PosetLayout::SquareGrid { node_shape, .. } => node_shape,
+            PosetLayout::HexGrid { node_shape, .. } => node_shape,
         }
     }
 
     pub fn node_shape_mut(&mut self) -> &mut NodeShape {
         match self {
-            PosetLayout::Free {
-                positions: _,
-                node_shape,
-            } => node_shape,
-            PosetLayout::SquareGrid {
-                positions: _,
-                spacing: _,
-                orientation: _,
-                node_shape,
-            } => node_shape,
-            PosetLayout::HexGrid {
-                positions: _,
-                spacing: _,
-                orientation: _,
-                node_shape,
-            } => node_shape,
+            PosetLayout::Free { node_shape, .. } => node_shape,
+            PosetLayout::SquareGrid { node_shape, .. } => node_shape,
+            PosetLayout::HexGrid { node_shape, .. } => node_shape,
         }
     }
 
     #[auto_enum(Iterator)]
     pub fn board_positions(&self) -> impl Iterator<Item = &BoardPosition> {
         match self {
-            PosetLayout::Free {
-                positions,
-                node_shape: _,
-            } => positions.keys(),
-            PosetLayout::SquareGrid {
-                positions,
-                spacing: _,
-                orientation: _,
-                node_shape: _,
-            } => positions.keys(),
-            PosetLayout::HexGrid {
-                positions,
-                spacing: _,
-                orientation: _,
-                node_shape: _,
-            } => positions.keys(),
+            PosetLayout::Free { positions, .. } => positions.keys(),
+            PosetLayout::SquareGrid { positions, .. } => positions.keys(),
+            PosetLayout::HexGrid { positions, .. } => positions.keys(),
+        }
+    }
+
+    pub fn get_edge_bend(&self, a: &BoardPosition, b: &BoardPosition) -> Option<&Vec<CanvasPos>> {
+        match self {
+            PosetLayout::Free { edge_bends, .. } => edge_bends.get(&(*a, *b)),
+            _ => None,
         }
     }
 
@@ -138,16 +108,13 @@ impl PosetLayout {
 
     pub fn get_canvas_pos(&self, board_pos: &BoardPosition) -> Option<CanvasPos> {
         match self {
-            Self::Free {
-                positions,
-                node_shape: _,
-            } => positions.get(board_pos).copied(),
+            Self::Free { positions, .. } => positions.get(board_pos).copied(),
             Self::SquareGrid {
                 positions,
                 spacing,
 
                 orientation,
-                node_shape: _,
+                ..
             } => positions
                 .get(board_pos)
                 .map(|&[i, j]| square_grid_to_canvas(i, j, *spacing, *orientation)),
@@ -155,7 +122,7 @@ impl PosetLayout {
                 positions,
                 spacing,
                 orientation,
-                node_shape: _,
+                ..
             } => positions
                 .get(board_pos)
                 .map(|&[q, r]| axial_to_canvas(q, r, *spacing, *orientation)),
@@ -288,6 +255,7 @@ impl PosetLayout {
             PosetLayout::Free {
                 positions,
                 node_shape,
+                ..
             } => {
                 if let Some(vertices) = node_shape.canvas_vertices(canvas_pos) {
                     positions.values().all(|&center| {
@@ -305,7 +273,7 @@ impl PosetLayout {
                 positions,
                 spacing,
                 orientation,
-                node_shape: _,
+                ..
             } => positions.iter().all(|(_, gpos)| {
                 gpos != &canvas_to_square_grid(canvas_pos, *spacing, *orientation)
             }),
@@ -313,7 +281,7 @@ impl PosetLayout {
                 positions,
                 spacing,
                 orientation,
-                node_shape: _,
+                ..
             } => positions
                 .iter()
                 .all(|(_, gpos)| gpos != &canvas_to_axial(canvas_pos, *spacing, *orientation)),
