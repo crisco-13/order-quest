@@ -713,11 +713,9 @@ impl WithLayout<RulesConfig> {
                 self.poset_layout = file.data.poset_layout;
             }
             (ContentLevel::Poset, false) => {
-                anyhow::bail!(
-                    "failed to load not positioned file, arbitrary layout generation not yet implemented"
-                )
-                // let file: SavedFile<Poset> = file_type.load_file(name)?;
-                // self.data.board.poset = file.data;
+                let file: SavedFile<Poset> = file_type.load_file(name)?;
+                self.poset_layout = PosetLayout::default_from_poset(&file.data);
+                self.data.board.poset = file.data;
             }
             (ContentLevel::Board, true) => {
                 let file: SavedFile<WithLayout<BoardConfig>> = file_type.load_file(name)?;
@@ -725,22 +723,28 @@ impl WithLayout<RulesConfig> {
                 self.poset_layout = file.data.poset_layout;
             }
             (ContentLevel::Board, false) => {
-                anyhow::bail!(
-                    "failed to load not positioned file, arbitrary layout generation not yet implemented"
-                )
-                // let file: SavedFile<BoardConfig> = file_type.load_file(name)?;
-                // self.data.board = file.data;
+                let file: SavedFile<BoardConfig> = file_type.load_file(name)?;
+                self.poset_layout = PosetLayout::default_from_poset(&file.data.poset);
+                self.data.board = BoardConfig {
+                    poset: file.data.poset,
+                    evaluator_config: file.data.evaluator_config,
+                };
             }
             (ContentLevel::Rules, true) => {
                 let file: SavedFile<WithLayout<RulesConfig>> = file_type.load_file(name)?;
                 *self = file.data;
             }
             (ContentLevel::Rules, false) => {
-                anyhow::bail!(
-                    "failed to load not positioned file, arbitrary layout generation not yet implemented"
-                )
-                // let file: SavedFile<RulesConfig> = file_type.load_file(name)?;
-                // self.data = file.data;
+                let file: SavedFile<RulesConfig> = file_type.load_file(name)?;
+                self.poset_layout = PosetLayout::default_from_poset(&file.data.board.poset);
+                self.data = RulesConfig {
+                    board: BoardConfig {
+                        poset: file.data.board.poset,
+                        evaluator_config: file.data.board.evaluator_config,
+                    },
+                    first_player_role: file.data.first_player_role,
+                    second_player_role: file.data.second_player_role,
+                };
             }
         }
         Ok(())

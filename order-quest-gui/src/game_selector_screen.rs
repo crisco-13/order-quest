@@ -277,7 +277,20 @@ impl GameSelectorState {
             LoadedContent::PositionedPoset(_) => {
                 anyhow::bail!("selector doesn't support loading posets yet")
             }
-            LoadedContent::Board(_) => anyhow::bail!("can't load content without layout yet"),
+            LoadedContent::Board(saved_file) => {
+                let poset_layout = PosetLayout::default_from_poset(&saved_file.data.poset);
+                let board = WithLayout::<BoardConfig> {
+                    data: saved_file.data,
+                    poset_layout,
+                };
+                let board_source = BoardSource::Loaded {
+                    board: board,
+                    board_name: saved_file.metadata.name,
+                    description: saved_file.metadata.description,
+                    tags: saved_file.metadata.tags,
+                };
+                self.rules_source.set_board_source(board_source);
+            }
             LoadedContent::PositionedBoard(saved_file) => {
                 let board_source = BoardSource::Loaded {
                     board: saved_file.data,
@@ -287,7 +300,19 @@ impl GameSelectorState {
                 };
                 self.rules_source.set_board_source(board_source)
             }
-            LoadedContent::Rules(_) => anyhow::bail!("can't load content without layout yet"),
+            LoadedContent::Rules(saved_file) => {
+                let poset_layout = PosetLayout::default_from_poset(&saved_file.data.board.poset);
+                let rules = WithLayout::<RulesConfig> {
+                    data: saved_file.data,
+                    poset_layout,
+                };
+                self.rules_source = RulesSource::Loaded {
+                    rules: rules,
+                    ruleset_name: saved_file.metadata.name,
+                    description: saved_file.metadata.description,
+                    tags: saved_file.metadata.tags,
+                }
+            }
             LoadedContent::PositionedRules(saved_file) => {
                 self.rules_source = RulesSource::Loaded {
                     rules: saved_file.data,
