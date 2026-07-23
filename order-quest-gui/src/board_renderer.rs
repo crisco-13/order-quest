@@ -275,18 +275,26 @@ impl BoardRenderer {
         viewport_origin: ScreenPos,
     ) {
         for (a, b) in poset.covers() {
-            if let Some(a_screen_pos) =
-                layout.get_screen_pos(a, viewport_origin, self.zoom, self.pan)
-                && let Some(b_screen_pos) =
-                    layout.get_screen_pos(b, viewport_origin, self.zoom, self.pan)
-            {
-                paint_cover_edge(
-                    painter,
-                    a_screen_pos,
-                    b_screen_pos,
-                    layout.node_shape().screen_size(self.zoom),
+            let Some(a_screen_pos) = layout.get_screen_pos(a, viewport_origin, self.zoom, self.pan)
+            else {
+                continue;
+            };
+            let Some(b_screen_pos) = layout.get_screen_pos(b, viewport_origin, self.zoom, self.pan)
+            else {
+                continue;
+            };
+
+            let mut path = vec![a_screen_pos];
+            if let Some(bends) = layout.get_edge_bend(a, b) {
+                path.extend(
+                    bends
+                        .iter()
+                        .map(|&cpos| canvas_to_screen(cpos, viewport_origin, self.zoom, self.pan)),
                 );
             }
+            path.push(b_screen_pos);
+
+            paint_cover_edge_path(painter, &path, layout.node_shape().screen_size(self.zoom));
         }
     }
 
@@ -417,6 +425,23 @@ impl Default for BoardRenderer {
             hovered_node: Default::default(),
         }
     }
+}
+
+pub fn paint_cover_edge_path(painter: &Painter, points: &[ScreenPos], node_screen_size: f32) {
+    if points.len() < 2 {
+        return;
+    }
+
+    for pair in points[..points.len() - 1].windows(2) {
+        painter.line_segment(
+            [pair[0], pair[1]],
+            egui::Stroke::new(COVER_EDGE_WIDTH, COVER_EDGE_COLOR),
+        );
+    }
+
+    let last_a = points[points.len() - 2];
+    let last_b = points[points.len() - 1];
+    paint_cover_edge(painter, last_a, last_b, node_screen_size);
 }
 
 pub fn paint_cover_edge(
