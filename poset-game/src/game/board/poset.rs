@@ -616,10 +616,10 @@ impl<T: Eq + Hash + Clone> LayeringGraph<T> {
             if count < best_count {
                 best_count = count;
                 best_order = self.layering.clone();
-            } else {
-                self.layering = best_order.clone();
             }
         }
+
+        self.layering = best_order;
     }
 
     /// Order all layers sweeping from bottom to top or top to bottom.
@@ -717,15 +717,21 @@ fn barycenter_sort<T: Eq + Hash + Clone>(
         .iter()
         .map(|e| {
             let positions: Vec<usize> = if fixed_is_below {
-                predecessors_map[e]
-                    .iter()
-                    .filter_map(|n| index_map.get(n).copied())
-                    .collect()
+                match predecessors_map.get(e) {
+                    Some(predecessors) => predecessors
+                        .iter()
+                        .filter_map(|n| index_map.get(n).copied())
+                        .collect(),
+                    None => Vec::new(),
+                }
             } else {
-                successors_map[e]
-                    .iter()
-                    .filter_map(|n| index_map.get(n).copied())
-                    .collect()
+                match successors_map.get(e) {
+                    Some(successors) => successors
+                        .iter()
+                        .filter_map(|n| index_map.get(n).copied())
+                        .collect(),
+                    None => Vec::new(),
+                }
             };
 
             let barycenter = if positions.is_empty() {
@@ -794,7 +800,7 @@ fn inversions_count(arr: &mut [usize]) -> u64 {
         } else {
             arr[k] = right[j];
             j += 1;
-            inv += (left.len() - 1) as u64;
+            inv += (left.len() - i) as u64;
         }
     }
 
