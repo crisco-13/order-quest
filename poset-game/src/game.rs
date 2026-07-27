@@ -24,17 +24,29 @@
 //! # Example
 //!
 //! ```
-//! use poset_game::{examples::{mnk}, Game, GameResult, Move, Poset, PlayerRole};
+//! use poset_game::{examples::mnk, game::{Game, GameResult, Move, MoveSequence, board::poset::Poset, rules::PlayerRole}};
 //!
+//! // Create a new connect four game instance with type `Game<ExplicitSets>`
 //! let mut connect_four = mnk::m_n_k_strong(7, 6, 4, true);
 //!
+//! // Record players in the new game
+//! let first_player = connect_four.current_player().unwrap();
+//! let second_player = connect_four.opponent(&first_player).to_owned();
+//!
 //! // Play a move
-//! let result = game.apply_move(Move::new(game.current_player().unwrap(), 0));
-//! match result {
-//!     Ok(Some(GameResult::Victory(p))) => println!("{} wins!", p),
-//!     Ok(None) => println!("Game continues..."),
-//!     Err(e) => println!("Invalid move: {}", e),
-//! }
+//! let result = connect_four.apply_move(Move::new(first_player, 3.into()));
+//! matches!(result, Ok(None));
+//!
+//! // Play a sequence of moves
+//! let positions = [0, 2, 7, 4, 14, 1].into_iter().map(|i| i.into());
+//! let sequence = MoveSequence::from_alternating_positions(second_player, first_player, positions);
+//! let result = connect_four.apply_move_sequence(&sequence);
+//! matches!(result, Ok(Some(GameResult::Victory(player_one))));
+//!
+//! // Reset the game to a fresh start
+//! connect_four.reset();
+//! assert!(connect_four.result().is_none());
+//! assert_eq!(connect_four.current_player(), Some(first_player));
 //! ```
 
 use std::{
