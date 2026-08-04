@@ -6,6 +6,7 @@ use crate::{
 pub mod heuristics;
 pub mod minimax;
 pub mod random;
+pub mod tables;
 
 /// An AI agent that can choose a move in a given game state.
 ///
