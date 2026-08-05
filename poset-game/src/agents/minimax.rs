@@ -126,6 +126,7 @@ pub struct AlphaBeta<H> {
     max_depth: usize,
     heuristic: H,
     eval_cache: Option<EvaluationCache>,
+    iterative_deepening: bool,
 }
 
 impl<P, H> Agent<P> for AlphaBeta<H>
@@ -140,41 +141,57 @@ where
         }
 
         let current_player = game.current_player().unwrap();
-        let mut best_score = i32::MIN;
+
         let mut best_move = None;
-        let mut alpha = i32::MIN;
-        let beta = i32::MAX;
 
-        let positions = self.ordered_available_positions(game);
+        let starting_depth = if self.iterative_deepening {
+            0
+        } else {
+            self.max_depth.saturating_sub(1)
+        };
 
-        for pos in positions {
-            let mut simulated_game = game.clone();
-            simulated_game
-                .apply_move(Move::new(current_player, pos))
-                .expect("game should have available moves");
+        for depth in starting_depth..self.max_depth {
+            let mut depth_best_move = None;
+            let mut best_score = i32::MIN;
+            let mut alpha = i32::MIN;
+            let beta = i32::MAX;
+
+            let positions = self.ordered_available_positions(game);
+
+            for &pos in &positions {
+                let mut simulated_game = game.clone();
+                simulated_game
+                    .apply_move(Move::new(current_player, pos))
+                    .expect("game should have available moves");
+
+                if let Some(cache) = &mut self.eval_cache {
+                    cache.apply_move(current_player.id(), pos);
+                }
+
+                let score =
+                    self.alphabeta(&simulated_game, depth, alpha, beta, false, current_player);
+
+                if let Some(cache) = &mut self.eval_cache {
+                    cache.undo_move(current_player.id(), pos);
+                }
+
+                if score > best_score {
+                    best_score = score;
+                    depth_best_move = Some(pos);
+                }
+                alpha = best_score.max(alpha);
+            }
 
             if let Some(cache) = &mut self.eval_cache {
-                cache.apply_move(current_player.id(), pos);
+                cache.record(TTEntry::new(
+                    depth,
+                    best_score,
+                    Bound::Exact,
+                    depth_best_move,
+                ));
             }
 
-            let score = self.alphabeta(
-                &simulated_game,
-                self.max_depth.saturating_sub(1),
-                alpha,
-                beta,
-                false,
-                current_player,
-            );
-
-            if let Some(cache) = &mut self.eval_cache {
-                cache.undo_move(current_player.id(), pos);
-            }
-
-            if score > best_score {
-                best_score = score;
-                best_move = Some(pos);
-            }
-            alpha = best_score.max(alpha);
+            best_move = depth_best_move;
         }
 
         best_move.expect("Game should have available moves")
@@ -187,6 +204,7 @@ impl<H> AlphaBeta<H> {
             max_depth,
             heuristic,
             eval_cache: None,
+            iterative_deepening: false,
         }
     }
 
@@ -195,6 +213,7 @@ impl<H> AlphaBeta<H> {
             max_depth,
             heuristic,
             eval_cache: Some(EvaluationCache::new()),
+            iterative_deepening: true,
         }
     }
 
