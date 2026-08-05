@@ -61,76 +61,70 @@ impl eframe::App for GameApp {
 impl GameApp {
     fn show_main_menu(&mut self, ui: &mut egui::Ui) {
         let central_panel = egui::CentralPanel::default();
-        let central_panel_color = egui::Color32::from_rgba_unmultiplied_const(90, 0, 130, 120);
 
-        central_panel
-            .frame(egui::Frame {
-                fill: central_panel_color,
-                ..Default::default()
+        central_panel.show_inside(ui, |ui| {
+            let available_height = ui.available_height();
+            let available_width = ui.available_width();
+
+            let n_buttons = 4.0;
+
+            let spacing = (available_height * 0.4) / (n_buttons + 1.0);
+            let buttons_height = (available_height * 0.6) / n_buttons;
+            let buttons_width = available_width / 4.0;
+            let text_size = buttons_height * 0.3;
+
+            ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
+                ui.add_space(spacing);
+
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Quick Game").size(text_size))
+                            .min_size([buttons_width, buttons_height].into()),
+                    )
+                    .clicked()
+                {
+                    if let Err(e) = self.go_to_game_screen() {
+                        self.game_state.last_error = Some(e.to_string());
+                    }
+                }
+
+                ui.add_space(spacing);
+
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("New Game").size(text_size))
+                            .min_size([buttons_width, buttons_height].into()),
+                    )
+                    .clicked()
+                {
+                    self.current_screen = Screen::GameSelector;
+                }
+
+                ui.add_space(spacing);
+
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Editor").size(text_size))
+                            .min_size([buttons_width, buttons_height].into()),
+                    )
+                    .clicked()
+                {
+                    self.current_screen = Screen::Editor;
+                }
+
+                ui.add_space(spacing);
+
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Exit").size(text_size))
+                            .min_size([buttons_width, buttons_height].into()),
+                    )
+                    .clicked()
+                {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             })
-            .show_inside(ui, |ui| {
-                let available_height = ui.available_height();
-                let available_width = ui.available_width();
-
-                let n_buttons = 4.0;
-
-                let spacing = (available_height * 0.4) / (n_buttons + 1.0);
-                let buttons_height = (available_height * 0.6) / n_buttons;
-                let buttons_width = available_width / 4.0;
-                let text_size = buttons_height * 0.3;
-
-                ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
-                    ui.add_space(spacing);
-
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new("Quick Game").size(text_size))
-                                .min_size([buttons_width, buttons_height].into()),
-                        )
-                        .clicked()
-                    {
-                        if let Err(e) = self.go_to_game_screen() {
-                            self.game_state.last_error = Some(e.to_string());
-                        }
-                    }
-
-                    ui.add_space(spacing);
-
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new("New Game").size(text_size))
-                                .min_size([buttons_width, buttons_height].into()),
-                        )
-                        .clicked()
-                    {
-                        self.current_screen = Screen::GameSelector;
-                    }
-
-                    ui.add_space(spacing);
-
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new("Editor").size(text_size))
-                                .min_size([buttons_width, buttons_height].into()),
-                        )
-                        .clicked()
-                    {
-                        self.current_screen = Screen::Editor;
-                    }
-
-                    ui.add_space(spacing);
-
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new("Exit").size(text_size))
-                                .min_size([buttons_width, buttons_height].into()),
-                        )
-                        .clicked()
-                    {
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                })
-            });
+        });
     }
     fn show_editor(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("editor screen top panel").show_inside(ui, |ui| {
@@ -166,7 +160,7 @@ impl GameApp {
     fn show_game_selector(&mut self, ui: &mut egui::Ui) {
         egui::Panel::bottom("game selector botton panel").show_inside(ui, |ui| {
             if let Some(err) = &self.game_selector_state.last_error {
-                ui.colored_label(egui::Color32::RED, err);
+                ui.colored_label(crate::theme::palette::ERROR, err);
             }
         });
 

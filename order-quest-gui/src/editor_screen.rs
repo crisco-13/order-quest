@@ -479,7 +479,7 @@ impl EditorState {
 
     pub fn show_error(&self, ui: &mut egui::Ui) {
         if let Some(err) = &self.last_error {
-            ui.colored_label(egui::Color32::RED, err);
+            ui.colored_label(crate::theme::palette::ERROR, err);
         }
     }
 }

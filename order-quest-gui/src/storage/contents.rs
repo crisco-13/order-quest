@@ -592,7 +592,7 @@ fn show_save_modal(
         ui.heading(format!("Save {}", file_type.label()));
         ui.text_edit_singleline(name);
         if let Some(err) = error {
-            ui.colored_label(egui::Color32::RED, err);
+            ui.colored_label(crate::theme::palette::ERROR, err);
         }
 
         ui.horizontal(|ui| {
@@ -644,7 +644,7 @@ fn show_load_modal(
             });
 
         if let Some(err) = error {
-            ui.colored_label(egui::Color32::RED, err);
+            ui.colored_label(crate::theme::palette::ERROR, err);
         }
         ui.horizontal(|ui| {
             if ui

@@ -16,25 +16,27 @@ pub mod coords;
 pub mod node_shape;
 pub mod poset_layout;
 
-pub const COVER_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 192, 128, 192);
-pub const NEIGHBOR_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(255, 165, 0, 200);
+pub const COVER_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(150, 154, 160, 200);
+pub const NEIGHBOR_EDGE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(200, 160, 70, 200);
 
-pub const NODE_INDEX_COLOR: Color32 = Color32::WHITE;
+pub const NODE_INDEX_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(212, 214, 218, 255);
 
-pub const BASE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(128, 128, 128, 60);
-const HOVERED_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(50, 190, 50, 40);
-const SELECTED_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(180, 150, 30, 120);
-const PLAYER_ONE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(200, 30, 30, 192);
-const PLAYER_TWO_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(30, 30, 200, 192);
+pub const BASE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(120, 122, 128, 50);
+const HOVERED_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(94, 158, 168, 60);
+const SELECTED_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(200, 160, 70, 110);
+
+const PLAYER_ONE_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(196, 98, 90, 200);
+const PLAYER_TWO_NODE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(94, 140, 196, 200);
 pub const PLAYER_ONE_TERMINAL_NODE_COLOR: Color32 =
-    Color32::from_rgba_unmultiplied_const(220, 50, 50, 255);
+    Color32::from_rgba_unmultiplied_const(206, 108, 100, 255);
 pub const PLAYER_TWO_TERMINAL_NODE_COLOR: Color32 =
-    Color32::from_rgba_unmultiplied_const(50, 50, 220, 255);
+    Color32::from_rgba_unmultiplied_const(104, 150, 206, 255);
 
-pub const BASE_NODE_OUTLINE_COLOR: Color32 = Color32::WHITE;
-const SOURCE_NODE_OUTLINE_COLOR: Color32 = Color32::DARK_RED;
+pub const BASE_NODE_OUTLINE_COLOR: Color32 =
+    Color32::from_rgba_unmultiplied_const(212, 214, 218, 255);
+const SOURCE_NODE_OUTLINE_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(196, 90, 90, 255);
 const WINNING_SET_NODE_OUTLINE_COLOR: Color32 =
-    Color32::from_rgba_unmultiplied_const(200, 200, 255, 255);
+    Color32::from_rgba_unmultiplied_const(126, 190, 200, 255);
 
 pub const NODE_OUTLINE_WIDTH: f32 = 3.0;
 pub const COVER_EDGE_WIDTH: f32 = 5.0;

@@ -5,6 +5,7 @@ mod game_screen;
 mod game_selector_screen;
 mod players;
 mod storage;
+mod theme;
 
 use anyhow::anyhow;
 use app::GameApp;
@@ -23,6 +24,13 @@ fn main() -> anyhow::Result<()> {
 
     let app = GameApp::new_with_state(app_state);
 
-    eframe::run_native("Order Quest", options, Box::new(|_cc| Ok(Box::new(app))))?;
+    eframe::run_native(
+        "Order Quest",
+        options,
+        Box::new(|cc| {
+            theme::apply(&cc.egui_ctx);
+            Ok(Box::new(app))
+        }),
+    )?;
     Ok(())
 }
