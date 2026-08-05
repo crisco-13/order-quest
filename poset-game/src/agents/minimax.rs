@@ -145,25 +145,9 @@ where
         let mut alpha = i32::MIN;
         let beta = i32::MAX;
 
-        let mut positions: Vec<_> = game.available_positions().iter().collect();
-        positions.sort_unstable_by_key(|pos| {
-            -self
-                .heuristic
-                .score_move_for_ordering(game, pos, &current_player)
-        });
+        let positions = self.ordered_available_positions(game);
 
-        if let Some(cache) = &self.eval_cache
-            && let Some(entry) = cache.get_entry()
-            && let Some(pos) = entry.best_move()
-        {
-            let pos_index = positions
-                .iter()
-                .position(|p| **p == pos)
-                .expect("best move should be an available position");
-            positions.swap(0, pos_index);
-        }
-
-        for &pos in positions {
+        for pos in positions {
             let mut simulated_game = game.clone();
             simulated_game
                 .apply_move(Move::new(current_player, pos))
@@ -258,25 +242,9 @@ impl<H> AlphaBeta<H> {
         let eval = if is_maximizing {
             let mut max_eval = i32::MIN;
 
-            let mut positions: Vec<_> = game.available_positions().into_iter().collect();
-            positions.sort_unstable_by_key(|pos| {
-                -self
-                    .heuristic
-                    .score_move_for_ordering(game, pos, &current_player)
-            });
+            let positions = self.ordered_available_positions(game);
 
-            if let Some(cache) = &self.eval_cache
-                && let Some(entry) = cache.get_entry()
-                && let Some(pos) = entry.best_move()
-            {
-                let pos_index = positions
-                    .iter()
-                    .position(|p| **p == pos)
-                    .expect("best move should be an available position");
-                positions.swap(0, pos_index);
-            }
-
-            for &pos in positions {
+            for pos in positions {
                 let mut simulated_game = game.clone();
                 simulated_game
                     .apply_move(Move::new(current_player, pos))
@@ -331,25 +299,9 @@ impl<H> AlphaBeta<H> {
         } else {
             let mut min_eval = i32::MAX;
 
-            let mut positions: Vec<_> = game.available_positions().into_iter().collect();
-            positions.sort_unstable_by_key(|pos| {
-                -self
-                    .heuristic
-                    .score_move_for_ordering(game, pos, &current_player)
-            });
+            let positions = self.ordered_available_positions(game);
 
-            if let Some(cache) = &self.eval_cache
-                && let Some(entry) = cache.get_entry()
-                && let Some(pos) = entry.best_move()
-            {
-                let pos_index = positions
-                    .iter()
-                    .position(|p| **p == pos)
-                    .expect("best move should be an available position");
-                positions.swap(0, pos_index);
-            }
-
-            for &pos in positions {
+            for pos in positions {
                 let mut simulated_game = game.clone();
                 simulated_game
                     .apply_move(Move::new(current_player, pos))
@@ -436,5 +388,38 @@ impl<H> AlphaBeta<H> {
             }
             GameResult::Draw => 0,
         }
+    }
+
+    fn ordered_available_positions<P>(&self, game: &Game<P>) -> Vec<Position>
+    where
+        P: PatternEvaluator + Clone,
+        P::State: Clone,
+        H: Heuristic<P>,
+    {
+        let mut positions: Vec<_> = game.available_positions().iter().copied().collect();
+        if positions.is_empty() {
+            return positions;
+        }
+        positions.sort_unstable_by_key(|pos| {
+            -self.heuristic.score_move_for_ordering(
+                game,
+                pos,
+                &game
+                    .current_player()
+                    .expect("there should be a current player if there are available positions"),
+            )
+        });
+
+        if let Some(cache) = &self.eval_cache
+            && let Some(entry) = cache.get_entry()
+            && let Some(pos) = entry.best_move()
+        {
+            let pos_index = positions
+                .iter()
+                .position(|p| *p == pos)
+                .expect("best move should be an available position");
+            positions.swap(0, pos_index);
+        }
+        positions
     }
 }
