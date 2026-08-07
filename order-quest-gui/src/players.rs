@@ -62,10 +62,17 @@ impl AgentType {
 pub struct AiConfig {
     pub heuristic: HeuristicConfig,
     pub depth: usize,
+    pub eval_cache: bool,
+    pub iter_deep: bool,
 }
 
 impl AiConfig {
-    pub fn create_minimax_agent(&self, game: &ActiveGame) -> anyhow::Result<AgentType> {
+    pub fn create_minimax_agent(
+        &self,
+        game: &ActiveGame,
+        eval_cache: bool,
+        iter_deep: bool,
+    ) -> anyhow::Result<AgentType> {
         match game {
             ActiveGame::ExplicitSets(_) => match self.heuristic {
                 HeuristicConfig::Attacker => Ok(AgentType::ExplicitSets(Box::new(AlphaBeta::new(
@@ -79,6 +86,8 @@ impl AiConfig {
                         opp_empty_intersections_weight: 10,
                         discarded_sets_weight: 100,
                     },
+                    eval_cache,
+                    iter_deep,
                 )))),
                 HeuristicConfig::Defender => Ok(AgentType::ExplicitSets(Box::new(AlphaBeta::new(
                     self.depth,
@@ -91,6 +100,8 @@ impl AiConfig {
                         opp_empty_intersections_weight: 100,
                         discarded_sets_weight: 100,
                     },
+                    eval_cache,
+                    iter_deep,
                 )))),
                 HeuristicConfig::Balanced => Ok(AgentType::ExplicitSets(Box::new(AlphaBeta::new(
                     self.depth,
@@ -103,6 +114,8 @@ impl AiConfig {
                         opp_empty_intersections_weight: 50,
                         discarded_sets_weight: 50,
                     },
+                    eval_cache,
+                    iter_deep,
                 )))),
                 HeuristicConfig::Custom {
                     closeness_to_sets_weight,
@@ -123,6 +136,8 @@ impl AiConfig {
                         opp_empty_intersections_weight,
                         discarded_sets_weight,
                     },
+                    eval_cache,
+                    iter_deep,
                 )))),
             },
             ActiveGame::FixedConnection(_) => {
@@ -137,6 +152,8 @@ impl Default for AiConfig {
         Self {
             heuristic: HeuristicConfig::default(),
             depth: 4,
+            eval_cache: false,
+            iter_deep: false,
         }
     }
 }

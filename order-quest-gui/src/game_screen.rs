@@ -153,6 +153,8 @@ impl GameScreenState {
         let Some(PlayerControllerConfig::Minimax(ai_config)) = player_controller_config else {
             return;
         };
+        ui.checkbox(&mut ai_config.eval_cache, "Evaluation Cache");
+        ui.checkbox(&mut ai_config.iter_deep, "Iterative Deepening");
         match evaluator_kind {
             EvaluatorKind::ExplicitSets => {
                 ui.group(|ui| {
@@ -392,7 +394,11 @@ impl GameScreenState {
                 PlayerController::Agent(Some(agent))
             }
             PlayerControllerConfig::Minimax(ai_config) => {
-                match ai_config.create_minimax_agent(&self.active_game) {
+                match ai_config.create_minimax_agent(
+                    &self.active_game,
+                    ai_config.eval_cache,
+                    ai_config.iter_deep,
+                ) {
                     Ok(agent) => PlayerController::Agent(Some(agent)),
                     Err(e) => {
                         self.last_error = Some(e.to_string());

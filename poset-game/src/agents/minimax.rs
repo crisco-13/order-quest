@@ -123,8 +123,8 @@ impl<H> Minimax<H> {
 }
 
 pub struct AlphaBeta<H> {
+    ctx: SearchContext<H>,
     max_depth: usize,
-    heuristic: H,
     eval_cache: Option<EvaluationCache>,
     iterative_deepening: bool,
 }
@@ -136,7 +136,8 @@ where
     H: Heuristic<P>,
 {
     fn select_move(&mut self, game: &Game<P>) -> Position {
-        if let Some(cache) = &mut self.eval_cache {
+        let mut eval_cache = self.eval_cache.as_mut();
+        if let Some(cache) = eval_cache.as_deref_mut() {
             cache.set_board_state(game.claimed_positions());
         }
 
@@ -153,36 +154,42 @@ where
         for depth in starting_depth..self.max_depth {
             let mut depth_best_move = None;
             let mut best_score = i32::MIN;
-            let mut alpha = i32::MIN;
-            let beta = i32::MAX;
+            let mut frame = SearchFrame {
+                depth,
+                alpha: i32::MIN,
+                beta: i32::MAX,
+                is_maximizing: false,
+            };
 
-            let positions = self.ordered_available_positions(game);
+            let positions = self
+                .ctx
+                .ordered_available_positions(game, eval_cache.as_deref());
 
             for &pos in &positions {
-                let mut simulated_game = game.clone();
-                simulated_game
-                    .apply_move(Move::new(current_player, pos))
-                    .expect("game should have available moves");
+                let simulated_game = SearchContext::<H>::prepare_child(
+                    game,
+                    pos,
+                    current_player,
+                    eval_cache.as_deref_mut(),
+                );
 
-                if let Some(cache) = &mut self.eval_cache {
-                    cache.apply_move(current_player.id(), pos);
-                }
+                let score = self.ctx.alphabeta(
+                    &simulated_game,
+                    frame,
+                    current_player,
+                    eval_cache.as_deref_mut(),
+                );
 
-                let score =
-                    self.alphabeta(&simulated_game, depth, alpha, beta, false, current_player);
-
-                if let Some(cache) = &mut self.eval_cache {
-                    cache.undo_move(current_player.id(), pos);
-                }
+                SearchContext::<H>::unprepare_child(pos, current_player, eval_cache.as_deref_mut());
 
                 if score > best_score {
                     best_score = score;
                     depth_best_move = Some(pos);
                 }
-                alpha = best_score.max(alpha);
+                frame.alpha = best_score.max(frame.alpha);
             }
 
-            if let Some(cache) = &mut self.eval_cache {
+            if let Some(cache) = eval_cache.as_deref_mut() {
                 cache.record(TTEntry::new(
                     depth,
                     best_score,
@@ -199,32 +206,31 @@ where
 }
 
 impl<H> AlphaBeta<H> {
-    pub fn new(max_depth: usize, heuristic: H) -> Self {
+    pub fn new(max_depth: usize, heuristic: H, cache: bool, iterative_deepening: bool) -> Self {
         Self {
+            ctx: SearchContext { heuristic },
             max_depth,
-            heuristic,
-            eval_cache: None,
-            iterative_deepening: false,
+            eval_cache: if cache {
+                Some(EvaluationCache::new())
+            } else {
+                None
+            },
+            iterative_deepening,
         }
     }
+}
 
-    pub fn new_with_cache(max_depth: usize, heuristic: H) -> Self {
-        Self {
-            max_depth,
-            heuristic,
-            eval_cache: Some(EvaluationCache::new()),
-            iterative_deepening: true,
-        }
-    }
+struct SearchContext<H> {
+    heuristic: H,
+}
 
+impl<H> SearchContext<H> {
     fn alphabeta<P>(
-        &mut self,
+        &self,
         game: &Game<P>,
-        depth: usize,
-        mut alpha: i32,
-        mut beta: i32,
-        is_maximizing: bool,
+        frame: SearchFrame,
         maximizing_player: Player,
+        mut eval_cache: Option<&mut EvaluationCache>,
     ) -> i32
     where
         P: PatternEvaluator + Clone,
@@ -232,161 +238,82 @@ impl<H> AlphaBeta<H> {
         H: Heuristic<P>,
     {
         if let Some(result) = game.result() {
-            return self.evaluate_terminal(result, maximizing_player, depth);
+            return self.evaluate_terminal(result, maximizing_player, frame.depth);
         }
 
-        if depth == 0 {
-            if let Some(cache) = &self.eval_cache
-                && let Some(entry) = cache.get_entry()
-                && (matches!(entry.bound(), Bound::Exact)
-                    || matches!(entry.bound(), Bound::Lower) && entry.score() >= beta
-                    || matches!(entry.bound(), Bound::Upper) && entry.score() <= alpha)
-            {
-                return entry.score();
-            }
-
-            let eval = self.heuristic.evaluate(game, maximizing_player);
-            if let Some(cache) = &mut self.eval_cache {
-                cache.record(TTEntry::new(0, eval, Bound::Exact, None));
-            }
-            return eval;
+        if frame.depth == 0 {
+            return self.heuristic_evaluation(
+                game,
+                frame,
+                maximizing_player,
+                eval_cache.as_deref_mut(),
+            );
         }
 
         let current_player = game.current_player().unwrap();
 
-        let alpha_orig = alpha;
-        let beta_orig = beta;
+        let mut new_frame = frame;
         let mut cached_best_move = None;
 
-        let eval = if is_maximizing {
+        let eval = if frame.is_maximizing {
             let mut max_eval = i32::MIN;
 
-            let positions = self.ordered_available_positions(game);
+            let positions = self.ordered_available_positions(game, eval_cache.as_deref());
 
             for pos in positions {
-                let mut simulated_game = game.clone();
-                simulated_game
-                    .apply_move(Move::new(current_player, pos))
-                    .expect("game should have available moves");
+                let simulated_game =
+                    Self::prepare_child(game, pos, current_player, eval_cache.as_deref_mut());
 
-                let mut child_alpha = alpha;
-                let mut cached_score = None;
+                let eval = self.probe_or_recurse(
+                    &simulated_game,
+                    new_frame,
+                    maximizing_player,
+                    eval_cache.as_deref_mut(),
+                );
 
-                if let Some(cache) = &mut self.eval_cache {
-                    cache.apply_move(current_player.id(), pos);
-
-                    if let Some(entry) = cache.get_entry()
-                        && entry.depth() >= depth - 1
-                    {
-                        match entry.bound() {
-                            Bound::Exact => cached_score = Some(entry.score()),
-                            Bound::Lower if entry.score() >= beta => {
-                                cached_score = Some(entry.score())
-                            }
-                            Bound::Lower => child_alpha = child_alpha.max(entry.score()),
-                            Bound::Upper => (),
-                        }
-                    }
-                }
-
-                let eval = match cached_score {
-                    Some(score) => score,
-                    None => self.alphabeta(
-                        &mut simulated_game,
-                        depth - 1,
-                        child_alpha,
-                        beta,
-                        false,
-                        maximizing_player,
-                    ),
-                };
-
-                if let Some(cache) = &mut self.eval_cache {
-                    cache.undo_move(current_player.id(), pos);
-                }
+                Self::unprepare_child(pos, current_player, eval_cache.as_deref_mut());
 
                 if eval > max_eval {
                     max_eval = eval;
                     cached_best_move = Some(pos);
                 }
-                if max_eval >= beta {
+                if max_eval >= new_frame.beta {
                     break;
                 }
-                alpha = max_eval.max(alpha);
+                new_frame.alpha = max_eval.max(new_frame.alpha);
             }
             max_eval
         } else {
             let mut min_eval = i32::MAX;
 
-            let positions = self.ordered_available_positions(game);
+            let positions = self.ordered_available_positions(game, eval_cache.as_deref());
 
             for pos in positions {
-                let mut simulated_game = game.clone();
-                simulated_game
-                    .apply_move(Move::new(current_player, pos))
-                    .expect("game should have available moves");
+                let simulated_game =
+                    Self::prepare_child(game, pos, current_player, eval_cache.as_deref_mut());
 
-                let mut child_beta = beta;
-                let mut cached_score = None;
+                let eval = self.probe_or_recurse(
+                    &simulated_game,
+                    new_frame,
+                    maximizing_player,
+                    eval_cache.as_deref_mut(),
+                );
 
-                if let Some(cache) = &mut self.eval_cache {
-                    cache.apply_move(current_player.id(), pos);
-
-                    if let Some(entry) = cache.get_entry()
-                        && entry.depth() >= depth - 1
-                    {
-                        match entry.bound() {
-                            Bound::Exact => cached_score = Some(entry.score()),
-                            Bound::Upper if entry.score() <= alpha => {
-                                cached_score = Some(entry.score())
-                            }
-                            Bound::Upper => child_beta = child_beta.min(entry.score()),
-                            Bound::Lower => (),
-                        }
-                    }
-                }
-
-                let eval = match cached_score {
-                    Some(score) => score,
-                    None => self.alphabeta(
-                        &mut simulated_game,
-                        depth - 1,
-                        alpha,
-                        child_beta,
-                        true,
-                        maximizing_player,
-                    ),
-                };
-
-                if let Some(cache) = &mut self.eval_cache {
-                    cache.undo_move(current_player.id(), pos);
-                }
+                Self::unprepare_child(pos, current_player, eval_cache.as_deref_mut());
 
                 if eval < min_eval {
                     min_eval = eval;
                     cached_best_move = Some(pos);
                 }
-                if min_eval <= alpha {
+                if min_eval <= new_frame.alpha {
                     break;
                 }
-                beta = min_eval.min(beta);
+                new_frame.beta = min_eval.min(new_frame.beta);
             }
             min_eval
         };
 
-        if let Some(cache) = &mut self.eval_cache {
-            let existing = cache.get_entry();
-            if existing.map_or(true, |e| depth >= e.depth()) {
-                let bound = if eval <= alpha_orig {
-                    Bound::Upper
-                } else if eval >= beta_orig {
-                    Bound::Lower
-                } else {
-                    Bound::Exact
-                };
-                cache.record(TTEntry::new(depth, eval, bound, cached_best_move));
-            }
-        };
+        Self::store_cache(eval, cached_best_move, frame, eval_cache);
 
         eval
     }
@@ -409,7 +336,40 @@ impl<H> AlphaBeta<H> {
         }
     }
 
-    fn ordered_available_positions<P>(&self, game: &Game<P>) -> Vec<Position>
+    fn heuristic_evaluation<P>(
+        &self,
+        game: &Game<P>,
+        frame: SearchFrame,
+        maximizing_player: Player,
+        mut eval_cache: Option<&mut EvaluationCache>,
+    ) -> i32
+    where
+        P: PatternEvaluator + Clone,
+        P::State: Clone,
+        H: Heuristic<P>,
+    {
+        if let Some(cache) = eval_cache.as_deref()
+            && let Some(entry) = cache.get_entry()
+            && (matches!(entry.bound(), Bound::Exact)
+                || matches!(entry.bound(), Bound::Lower) && entry.score() >= frame.beta
+                || matches!(entry.bound(), Bound::Upper) && entry.score() <= frame.alpha)
+        {
+            return entry.score();
+        }
+
+        let eval = self.heuristic.evaluate(game, maximizing_player);
+        if let Some(cache) = eval_cache.as_deref_mut() {
+            cache.record(TTEntry::new(0, eval, Bound::Exact, None));
+        }
+
+        eval
+    }
+
+    fn ordered_available_positions<P>(
+        &self,
+        game: &Game<P>,
+        eval_cache: Option<&EvaluationCache>,
+    ) -> Vec<Position>
     where
         P: PatternEvaluator + Clone,
         P::State: Clone,
@@ -429,7 +389,7 @@ impl<H> AlphaBeta<H> {
             )
         });
 
-        if let Some(cache) = &self.eval_cache
+        if let Some(cache) = eval_cache.as_deref()
             && let Some(entry) = cache.get_entry()
             && let Some(pos) = entry.best_move()
         {
@@ -441,4 +401,117 @@ impl<H> AlphaBeta<H> {
         }
         positions
     }
+
+    fn prepare_child<P>(
+        game: &Game<P>,
+        pos: Position,
+        current_player: Player,
+        mut eval_cache: Option<&mut EvaluationCache>,
+    ) -> Game<P>
+    where
+        P: PatternEvaluator + Clone,
+        P::State: Clone,
+    {
+        let mut simulated_game = game.snapshot();
+        simulated_game
+            .apply_move(Move::new(current_player, pos))
+            .expect("game should have available moves");
+
+        if let Some(cache) = eval_cache.as_deref_mut() {
+            cache.apply_move(current_player.id(), pos);
+        }
+
+        simulated_game
+    }
+
+    fn unprepare_child(
+        pos: Position,
+        current_player: Player,
+        mut eval_cache: Option<&mut EvaluationCache>,
+    ) {
+        if let Some(cache) = eval_cache.as_deref_mut() {
+            cache.undo_move(current_player.id(), pos);
+        }
+    }
+
+    fn probe_or_recurse<P>(
+        &self,
+        simulated: &Game<P>,
+        frame: SearchFrame,
+        maximizing_player: Player,
+        mut eval_cache: Option<&mut EvaluationCache>,
+    ) -> i32
+    where
+        P: PatternEvaluator + Clone,
+        P::State: Clone,
+        H: Heuristic<P>,
+    {
+        let mut child_frame = frame;
+        child_frame.depth -= 1;
+        child_frame.is_maximizing = !child_frame.is_maximizing;
+
+        let mut cached_score = None;
+
+        if let Some(cache) = eval_cache.as_deref_mut()
+            && let Some(entry) = cache.get_entry()
+            && entry.depth() >= child_frame.depth
+        {
+            match entry.bound() {
+                Bound::Exact => cached_score = Some(entry.score()),
+                Bound::Lower => {
+                    if entry.score() >= frame.beta {
+                        cached_score = Some(entry.score())
+                    } else {
+                        child_frame.alpha = child_frame.alpha.max(entry.score())
+                    }
+                }
+                Bound::Upper => {
+                    if entry.score() <= frame.alpha {
+                        cached_score = Some(entry.score())
+                    } else {
+                        child_frame.beta = child_frame.beta.min(entry.score())
+                    }
+                }
+            }
+        }
+
+        match cached_score {
+            Some(score) => score,
+            None => self.alphabeta(
+                simulated,
+                child_frame,
+                maximizing_player,
+                eval_cache.as_deref_mut(),
+            ),
+        }
+    }
+
+    fn store_cache(
+        eval: i32,
+        best_move: Option<Position>,
+        frame: SearchFrame,
+        mut eval_cache: Option<&mut EvaluationCache>,
+    ) {
+        if let Some(cache) = eval_cache.as_deref_mut() {
+            let existing = cache.get_entry();
+            if existing.map_or(true, |e| frame.depth >= e.depth()) {
+                let bound = if eval <= frame.alpha {
+                    Bound::Upper
+                } else if eval >= frame.beta {
+                    Bound::Lower
+                } else {
+                    Bound::Exact
+                };
+                cache.record(TTEntry::new(frame.depth, eval, bound, best_move));
+            }
+        };
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SearchFrame {
+    depth: usize,
+    alpha: i32,
+    beta: i32,
+    is_maximizing: bool,
 }
