@@ -1,6 +1,8 @@
 use poset_game::{
     agents::{
-        Agent, heuristics::explicit_sets::ExplicitSetsWeightedFeatures, minimax::AlphaBeta,
+        Agent,
+        heuristics::explicit_sets::ExplicitSetsWeightedFeatures,
+        minimax::{MinimaxAgent, SearchAlgorithm},
         random::RandomAgent,
     },
     game::rules::{PlayerId, PlayerRole},
@@ -59,64 +61,75 @@ impl AgentType {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AiConfig {
+pub struct MinimaxConfig {
+    pub search_algorithm: SearchAlgorithm,
     pub heuristic: HeuristicConfig,
     pub depth: usize,
     pub eval_cache: bool,
     pub iter_deep: bool,
 }
 
-impl AiConfig {
+impl MinimaxConfig {
     pub fn create_minimax_agent(
         &self,
         game: &ActiveGame,
+        search_algorithm: SearchAlgorithm,
         eval_cache: bool,
-        iter_deep: bool,
+        iterative_deepening: bool,
     ) -> anyhow::Result<AgentType> {
         match game {
             ActiveGame::ExplicitSets(_) => match self.heuristic {
-                HeuristicConfig::Attacker => Ok(AgentType::ExplicitSets(Box::new(AlphaBeta::new(
-                    self.depth,
-                    ExplicitSetsWeightedFeatures {
-                        closeness_to_sets_weight: 100,
-                        opp_closeness_to_sets_weight: 10,
-                        owned_intersections_weight: 100,
-                        opp_owned_intersections_weight: 10,
-                        empty_intersections_weight: 100,
-                        opp_empty_intersections_weight: 10,
-                        discarded_sets_weight: 100,
-                    },
-                    eval_cache,
-                    iter_deep,
-                )))),
-                HeuristicConfig::Defender => Ok(AgentType::ExplicitSets(Box::new(AlphaBeta::new(
-                    self.depth,
-                    ExplicitSetsWeightedFeatures {
-                        closeness_to_sets_weight: 10,
-                        opp_closeness_to_sets_weight: 100,
-                        owned_intersections_weight: 10,
-                        opp_owned_intersections_weight: 100,
-                        empty_intersections_weight: 10,
-                        opp_empty_intersections_weight: 100,
-                        discarded_sets_weight: 100,
-                    },
-                    eval_cache,
-                    iter_deep,
-                )))),
-                HeuristicConfig::Balanced => Ok(AgentType::ExplicitSets(Box::new(AlphaBeta::new(
-                    self.depth,
-                    ExplicitSetsWeightedFeatures {
-                        closeness_to_sets_weight: 50,
-                        opp_closeness_to_sets_weight: 50,
-                        owned_intersections_weight: 50,
-                        opp_owned_intersections_weight: 50,
-                        empty_intersections_weight: 50,
-                        opp_empty_intersections_weight: 50,
-                        discarded_sets_weight: 50,
-                    },
-                    eval_cache,
-                    iter_deep,
-                )))),
+                HeuristicConfig::Attacker => {
+                    Ok(AgentType::ExplicitSets(Box::new(MinimaxAgent::new(
+                        self.depth,
+                        ExplicitSetsWeightedFeatures {
+                            closeness_to_sets_weight: 100,
+                            opp_closeness_to_sets_weight: 10,
+                            owned_intersections_weight: 100,
+                            opp_owned_intersections_weight: 10,
+                            empty_intersections_weight: 100,
+                            opp_empty_intersections_weight: 10,
+                            discarded_sets_weight: 100,
+                        },
+                        eval_cache,
+                        iterative_deepening,
+                        search_algorithm,
+                    ))))
+                }
+                HeuristicConfig::Defender => {
+                    Ok(AgentType::ExplicitSets(Box::new(MinimaxAgent::new(
+                        self.depth,
+                        ExplicitSetsWeightedFeatures {
+                            closeness_to_sets_weight: 10,
+                            opp_closeness_to_sets_weight: 100,
+                            owned_intersections_weight: 10,
+                            opp_owned_intersections_weight: 100,
+                            empty_intersections_weight: 10,
+                            opp_empty_intersections_weight: 100,
+                            discarded_sets_weight: 100,
+                        },
+                        eval_cache,
+                        iterative_deepening,
+                        search_algorithm,
+                    ))))
+                }
+                HeuristicConfig::Balanced => {
+                    Ok(AgentType::ExplicitSets(Box::new(MinimaxAgent::new(
+                        self.depth,
+                        ExplicitSetsWeightedFeatures {
+                            closeness_to_sets_weight: 50,
+                            opp_closeness_to_sets_weight: 50,
+                            owned_intersections_weight: 50,
+                            opp_owned_intersections_weight: 50,
+                            empty_intersections_weight: 50,
+                            opp_empty_intersections_weight: 50,
+                            discarded_sets_weight: 50,
+                        },
+                        eval_cache,
+                        iterative_deepening,
+                        search_algorithm,
+                    ))))
+                }
                 HeuristicConfig::Custom {
                     closeness_to_sets_weight,
                     opp_closeness_to_sets_weight,
@@ -125,7 +138,7 @@ impl AiConfig {
                     empty_intersections_weight,
                     opp_empty_intersections_weight,
                     discarded_sets_weight,
-                } => Ok(AgentType::ExplicitSets(Box::new(AlphaBeta::new(
+                } => Ok(AgentType::ExplicitSets(Box::new(MinimaxAgent::new(
                     self.depth,
                     ExplicitSetsWeightedFeatures {
                         closeness_to_sets_weight,
@@ -137,7 +150,8 @@ impl AiConfig {
                         discarded_sets_weight,
                     },
                     eval_cache,
-                    iter_deep,
+                    iterative_deepening,
+                    search_algorithm,
                 )))),
             },
             ActiveGame::FixedConnection(_) => {
@@ -147,9 +161,10 @@ impl AiConfig {
     }
 }
 
-impl Default for AiConfig {
+impl Default for MinimaxConfig {
     fn default() -> Self {
         Self {
+            search_algorithm: SearchAlgorithm::AlphaBeta,
             heuristic: HeuristicConfig::default(),
             depth: 4,
             eval_cache: false,
@@ -180,7 +195,7 @@ pub enum PlayerControllerConfig {
     #[default]
     Human,
     Random,
-    Minimax(AiConfig),
+    Minimax(MinimaxConfig),
 }
 
 #[derive(Debug, Default, Clone)]
