@@ -20,7 +20,7 @@ use crate::{
     editor_screen::EditorState,
     game_selector_screen::BoardGenerator,
     players::{
-        AgentType, AiConfig, ControllerKind, ControllerSelectionState, HeuristicConfig,
+        AgentType, ControllerKind, ControllerSelectionState, HeuristicConfig, MinimaxConfig,
         PlayerController, PlayerControllerConfig,
     },
 };
@@ -129,7 +129,7 @@ impl GameScreenState {
                     Some(PlayerControllerConfig::Minimax(_))
                 ) {
                     *player_controller_config =
-                        Some(PlayerControllerConfig::Minimax(AiConfig::default()));
+                        Some(PlayerControllerConfig::Minimax(MinimaxConfig::default()));
                 }
                 self.editing_player = Some(player_id);
             }
@@ -151,9 +151,30 @@ impl GameScreenState {
         let player_controller_config = self
             .controller_selection
             .player_controller_config_mut(player_id);
-        let Some(PlayerControllerConfig::Minimax(ai_config)) = player_controller_config else {
+        let Some(PlayerControllerConfig::Minimax(minimax_config)) = player_controller_config else {
             return;
         };
+        egui::ComboBox::from_label("Search Algorithm")
+            .selected_text(format!("{:?}", minimax_config.search_algorithm))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut minimax_config.search_algorithm,
+                    poset_game::agents::minimax::SearchAlgorithm::AlphaBeta,
+                    "AlphaBeta",
+                );
+                ui.selectable_value(
+                    &mut minimax_config.search_algorithm,
+                    poset_game::agents::minimax::SearchAlgorithm::Pvs,
+                    "PVS",
+                );
+                ui.selectable_value(
+                    &mut minimax_config.search_algorithm,
+                    poset_game::agents::minimax::SearchAlgorithm::Mtdf,
+                    "MTD(f)",
+                );
+            });
+        ui.checkbox(&mut minimax_config.eval_cache, "Evaluation Cache");
+        ui.checkbox(&mut minimax_config.iter_deep, "Iterative Deepening");
         match evaluator_kind {
             EvaluatorKind::ExplicitSets => {
                 ui.group(|ui| {
@@ -161,10 +182,10 @@ impl GameScreenState {
                     ui.group(|ui| {
                         ui.horizontal(|ui| {
                             ui.label("Search Depth:");
-                            ui.add(egui::DragValue::new(&mut ai_config.depth).range(1..=10));
+                            ui.add(egui::DragValue::new(&mut minimax_config.depth).range(1..=10));
                         });
                         let label_id = egui::Id::new((player_id, "heuristic style"));
-                        let current_text = match ai_config.heuristic {
+                        let current_text = match minimax_config.heuristic {
                             HeuristicConfig::Attacker => "Attacker",
                             HeuristicConfig::Defender => "Defender",
                             HeuristicConfig::Balanced => "Balanced",
@@ -174,22 +195,22 @@ impl GameScreenState {
                             .selected_text(current_text)
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(
-                                    &mut ai_config.heuristic,
+                                    &mut minimax_config.heuristic,
                                     HeuristicConfig::Attacker,
                                     "Attacker",
                                 );
                                 ui.selectable_value(
-                                    &mut ai_config.heuristic,
+                                    &mut minimax_config.heuristic,
                                     HeuristicConfig::Defender,
                                     "Defender",
                                 );
                                 ui.selectable_value(
-                                    &mut ai_config.heuristic,
+                                    &mut minimax_config.heuristic,
                                     HeuristicConfig::Balanced,
                                     "Balanced",
                                 );
                                 ui.selectable_value(
-                                    &mut ai_config.heuristic,
+                                    &mut minimax_config.heuristic,
                                     HeuristicConfig::Custom {
                                         closeness_to_sets_weight: 0,
                                         opp_closeness_to_sets_weight: 0,
@@ -202,7 +223,7 @@ impl GameScreenState {
                                     "Custom",
                                 );
                             });
-                        match &mut ai_config.heuristic {
+                        match &mut minimax_config.heuristic {
                             HeuristicConfig::Custom {
                                 closeness_to_sets_weight,
                                 opp_closeness_to_sets_weight,
@@ -392,8 +413,13 @@ impl GameScreenState {
                 let agent = AgentType::new_random(&self.active_game);
                 PlayerController::Agent(Some(agent))
             }
-            PlayerControllerConfig::Minimax(ai_config) => {
-                match ai_config.create_minimax_agent(&self.active_game) {
+            PlayerControllerConfig::Minimax(minimax_config) => {
+                match minimax_config.create_minimax_agent(
+                    &self.active_game,
+                    minimax_config.search_algorithm,
+                    minimax_config.eval_cache,
+                    minimax_config.iter_deep,
+                ) {
                     Ok(agent) => PlayerController::Agent(Some(agent)),
                     Err(e) => {
                         self.last_error = Some(e.to_string());
