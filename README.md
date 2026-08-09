@@ -35,7 +35,7 @@ For the formal treatment this project is based on, see
 
 ## Screenshots
 
-![game screen](assets/connect_four.mp4)
+![game screen](assets/connect_four.gif)
 
 ![editor screen](assets/editor-screenshot.png)
 
