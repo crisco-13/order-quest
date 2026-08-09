@@ -60,11 +60,12 @@ impl GameScreenState {
     fn show_controller_selection(&mut self, ui: &mut egui::Ui) {
         egui::Modal::new("controller".into()).show(ui.ctx(), |ui| {
             let [first_player, second_player] = self.active_game.player_ids();
-            ui.label("First Player:");
-            self.show_player_config_ui(ui, first_player);
-            ui.separator();
-            ui.label("Second Player:");
-            self.show_player_config_ui(ui, second_player);
+            ui.columns(2, |cols| {
+                cols[0].label("First Player:");
+                self.show_player_config_ui(&mut cols[0], first_player);
+                cols[1].label("Second Player:");
+                self.show_player_config_ui(&mut cols[1], second_player);
+            });
             if ui
                 .add_enabled(
                     self.controller_selection.are_both_selected(),

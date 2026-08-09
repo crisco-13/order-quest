@@ -18,7 +18,10 @@ fn main() -> anyhow::Result<()> {
 
     storage::set_project_dirs(dirs);
 
-    let options = eframe::NativeOptions::default();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([960.0, 720.0]),
+        ..Default::default()
+    };
 
     let app_state = AppState::init();
 

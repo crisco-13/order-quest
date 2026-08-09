@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use egui::{Layout, Vec2};
 use poset_game::{
-    game::rules::{PlayerId, PlayerRole},
+    game::rules::PlayerId,
     pattern::{explicit_sets::WinningSet, fixed_connection::FixedConnectionConfig},
 };
 
@@ -42,10 +42,6 @@ impl EditorState {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::top("editing top menu panel").show_inside(ui, |ui| {
-            self.show_top_menu_panel(ui);
-        });
-
         egui::Panel::left("editing tools panel").show_inside(ui, |ui| {
             self.show_tools_panel(ui);
         });
@@ -174,12 +170,9 @@ impl EditorState {
         });
     }
 
-    fn show_top_menu_panel(&mut self, ui: &mut egui::Ui) {
-        self.show_save_load(ui);
-    }
-
     fn show_tools_panel(&mut self, ui: &mut egui::Ui) {
         ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
+            self.show_save_load(ui);
             match self.current_level {
                 EditorLevel::Poset => self.show_poset_level_tools(ui),
                 EditorLevel::Evaluator => self.show_config_level_tools(ui),
@@ -401,6 +394,9 @@ impl EditorState {
                         self.rules.data.board = BoardConfig::default();
                     };
                 });
+
+            self.rules.poset_layout.show_node_shape_selection(ui);
+
             match &mut self.rules.poset_layout {
                 PosetLayout::HexGrid {
                     orientation,
@@ -408,8 +404,8 @@ impl EditorState {
                     ..
                 } => {
                     ui.horizontal(|ui| {
-                        ui.selectable_value(orientation, HexOrientation::PointyTop, "Pointy top");
                         ui.selectable_value(orientation, HexOrientation::FlatTop, "Flat top");
+                        ui.selectable_value(orientation, HexOrientation::PointyTop, "Pointy top");
                     });
                     match node_shape {
                         NodeShape::Hexagon {
@@ -425,12 +421,12 @@ impl EditorState {
                     ..
                 } => {
                     ui.horizontal(|ui| {
+                        ui.selectable_value(orientation, SquareOrientation::FlatTop, "Flat top");
                         ui.selectable_value(
                             orientation,
                             SquareOrientation::PointyTop,
                             "Pointy top",
                         );
-                        ui.selectable_value(orientation, SquareOrientation::FlatTop, "Flat top");
                     });
                     match node_shape {
                         NodeShape::Square {
@@ -442,7 +438,6 @@ impl EditorState {
                 }
                 _ => {}
             }
-            self.rules.poset_layout.show_node_shape_selection(ui);
         });
     }
 

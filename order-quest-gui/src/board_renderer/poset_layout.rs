@@ -249,7 +249,10 @@ impl PosetLayout {
             });
 
         let mut size = self.node_shape().size() * 100.0;
-        ui.add(egui::DragValue::new(&mut size).range(10..=200));
+        ui.horizontal(|ui| {
+            ui.label("Node size:");
+            ui.add(egui::DragValue::new(&mut size).range(10..=200));
+        });
         *self.node_shape_mut().size_mut() = size / 100.0;
 
         if !matches!(self, PosetLayout::HexGrid { .. }) {

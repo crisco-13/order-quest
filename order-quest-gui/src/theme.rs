@@ -22,6 +22,13 @@ pub mod palette {
     pub const ERROR: Color32 = Color32::from_rgb(196, 90, 90);
 }
 
+pub mod spacing {
+    pub const SPACING_SM: f32 = 8.0;
+    pub const SPACING_MD: f32 = 12.0;
+    pub const SPACING_LG: f32 = 20.0;
+    pub const CARD_MARGIN: i8 = 96;
+}
+
 pub fn apply(ctx: &egui::Context) {
     use palette::*;
     const CORNER_RADIUS: u8 = 3;
@@ -90,4 +97,10 @@ pub fn apply(ctx: &egui::Context) {
     style.spacing.button_padding = vec2(10.0, 6.0);
 
     ctx.set_global_style(style);
+}
+
+pub fn panel_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(palette::BG)
+        .inner_margin(egui::Margin::same(16))
 }

@@ -11,6 +11,7 @@ use crate::{
     storage::contents::{
         self, ContentLevel, ContentName, Description, LoadedContent, SaveLoadMenu, Tag,
     },
+    theme,
 };
 
 #[derive(Clone)]
@@ -144,11 +145,15 @@ impl GameSelectorState {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        ui.set_max_width(420.0);
+
         self.show_board_generator_selection(ui);
         self.show_load_menu(ui);
+        ui.add_space(theme::spacing::SPACING_MD);
         self.show_source_info(ui);
+        ui.add_space(theme::spacing::SPACING_MD);
 
-        match &mut self.rules_source {
+        egui::Frame::group(ui.style()).show(ui, |ui| match &mut self.rules_source {
             RulesSource::Loaded { .. } => {}
             RulesSource::Composed {
                 board,
@@ -158,24 +163,50 @@ impl GameSelectorState {
                 match board {
                     BoardSource::Generated(board_generator) => match board_generator {
                         BoardGenerator::MnkStrong { m, n, k, gravity } => {
-                            ui.add(egui::DragValue::new(m).range(2..=25));
-                            ui.add(egui::DragValue::new(n).range(2..=25));
-                            let max_k = *m.min(n);
-                            ui.add(egui::DragValue::new(k).range(2..=max_k));
-                            ui.checkbox(gravity, "gravity");
-                        }
+                            egui::Grid::new("mnk_params").num_columns(2).show(ui, |ui| {
+                                ui.label("Width (m):");
+                                ui.add(egui::DragValue::new(m).range(2..=25));
+                                ui.end_row();
 
+                                ui.label("Height (n):");
+                                ui.add(egui::DragValue::new(n).range(2..=25));
+                                ui.end_row();
+
+                                let max_k = *m.min(n);
+                                ui.label("Line length (k):");
+                                ui.add(egui::DragValue::new(k).range(2..=max_k));
+                                ui.end_row();
+
+                                ui.label("Gravity:");
+                                ui.checkbox(gravity, "");
+                                ui.end_row();
+                            });
+                        }
                         BoardGenerator::Hex { size } => {
-                            ui.add(egui::DragValue::new(size).range(3..=25));
+                            ui.horizontal(|ui| {
+                                ui.label("Board size:");
+                                ui.add(egui::DragValue::new(size).range(3..=25));
+                            });
                         }
                     },
                     BoardSource::Loaded { .. } => {}
                 }
 
-                show_player_role_combobox(ui, PlayerId::first_id(), first_player_role);
-                show_player_role_combobox(ui, PlayerId::second_id(), second_player_role);
+                ui.add_space(theme::spacing::SPACING_SM);
+                ui.columns(2, |cols| {
+                    show_player_role_combobox(
+                        &mut cols[0],
+                        PlayerId::first_id(),
+                        first_player_role,
+                    );
+                    show_player_role_combobox(
+                        &mut cols[1],
+                        PlayerId::second_id(),
+                        second_player_role,
+                    );
+                });
             }
-        }
+        });
     }
 
     fn show_board_generator_selection(&mut self, ui: &mut egui::Ui) {
