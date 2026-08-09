@@ -100,9 +100,10 @@ The [`agents`] module provides a small `Agent<P>` trait for anything that can se
 given a `&Game<P>`. Implementations so far:
 
 - [`RandomAgent`]: selects uniformly among available positions.
-- [`MinimaxAgent<H>`]: alpha-beta search with a pluggable [`Heuristic<P>`] for leaf evaluation
-  and move ordering. A weighted-feature heuristic is provided for `ExplicitSets`
-  (`ExplicitSetsWeightedFeatures`).
+- [`PlainMinimax<H>`]: a depth-limited naive minimax agent. It depends on an [`Heuristic<P>`] for leaf evaluation.
+- [`MinimaxAgent<H>`]: a minimax agent equipped with a search algorithm (currently Alpha-Beta, PVS, and MTD(f) are available), can be created with an evaluation cache (transposition tables based on Zobrist hashing), and optionally performs iterative-deepening. It depends on an  [`Heuristic<P>`] for leaf valuation and move ordering.
+   
+A weighted-feature heuristic is provided for `ExplicitSets` (`ExplicitSetsWeightedFeatures`).
 
 ## Status
 

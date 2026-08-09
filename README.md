@@ -35,7 +35,7 @@ For the formal treatment this project is based on, see
 
 ## Screenshots
 
-![game screen](assets/connect_four.gif)
+![game screen](assets/connect_four.mp4)
 
 ![editor screen](assets/editor-screenshot.png)
 
@@ -73,21 +73,23 @@ cargo run --release
 - Four player roles (Maker, Breaker, Avoider, Enforcer) and their supported conventions.
 - An in-app editor for building posets, defining winning conditions, and configuring
   rules from scratch.
+- AI agents, including a Random agent and a Minimax agent with the following customizations:
+	- search algorithm: Alpha-Beta, PVS, or MTD(f).
+	- optional evaluation cache (transposition tables).
+	- optional iterative deepening.
+	- configurable weighted-feature heuristic (only for the explicit-sets evaluator).
 - Save/load at three levels of granularity (poset, board, ruleset), with or without
   layout data.
 - Automatic layout generation for posets loaded without saved layout data.
-- Basic AI agents (random, minimax (alpha-beta) with configurable heuristics) for the explicit-sets
-  evaluator.
-
 
 ## Roadmap
 
 - Agents:
-  - Add iterative deepening and transposition tables for minimax.
+  - ~~Add iterative deepening and transposition tables for minimax.~~
   - Implement other tree search algorithms:
     - MCTS
-    - PVS
-    - MTD(f)
+    - ~~PVS~~
+    - ~~MTD(f)~~
   - Train agents with reinforcement learning techniques (tabular Q-learning, neural networks, etc).
 
 - Core Engine:
