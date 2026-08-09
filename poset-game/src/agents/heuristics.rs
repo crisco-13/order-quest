@@ -1,3 +1,29 @@
+use crate::{
+    agents::Heuristic,
+    game::{Game, rules::Player},
+    pattern::PatternEvaluator,
+};
+
+/// An heuristic that always returns zero. Used for testing purposes.
+///
+/// Always returns 0. This isolates tree-traversal correctness from
+/// heuristic correctness: with this heuristic, the only way a search
+/// can produce a non-zero score is by actually reaching a terminal
+/// state (`evaluate_terminal`). If two algorithms disagree while
+/// using it, the bug is in the traversal, not in a heuristic.
+#[derive(Clone, Copy)]
+pub struct ZeroHeuristic;
+
+impl<P> Heuristic<P> for ZeroHeuristic
+where
+    P: PatternEvaluator + Clone,
+    P::State: Clone,
+{
+    fn evaluate(&self, _game: &Game<P>, _maximizing_player: Player) -> i32 {
+        0
+    }
+}
+
 pub mod explicit_sets {
     use crate::agents::heuristics::explicit_sets::features::{
         closeness_to_sets_eval, discarded_sets_eval, empty_intersections_eval,
