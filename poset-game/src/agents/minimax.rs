@@ -126,6 +126,7 @@ impl<H> PlainMinimax<H> {
 pub enum SearchAlgorithm {
     AlphaBeta,
     Pvs,
+    Mtdf,
 }
 
 pub struct MinimaxAgent<H> {
@@ -207,22 +208,64 @@ impl<H> SearchContext<H> {
         };
 
         for depth in starting_depth..=max_depth {
-            let frame = SearchFrame {
+            let mut frame = SearchFrame {
                 depth,
                 alpha: i32::MIN,
                 beta: i32::MAX,
                 is_maximizing: true,
             };
 
-            let depth_best_move = self
-                .search(
-                    game,
-                    frame,
-                    current_player,
-                    eval_cache.as_deref_mut(),
-                    algorithm,
-                )
-                .1;
+            let mut depth_best_move = None;
+
+            if algorithm == SearchAlgorithm::Mtdf {
+                let mut depth_best_score = if let Some(cache) = &eval_cache
+                    && let Some(entry) = cache.get_entry()
+                {
+                    entry.score()
+                } else {
+                    0
+                };
+
+                while frame.alpha < frame.beta {
+                    let beta = depth_best_score.max(frame.alpha + 1);
+                    let null_frame = SearchFrame {
+                        depth,
+                        alpha: beta - 1,
+                        beta: beta,
+                        is_maximizing: true,
+                    };
+                    let (score, returned_move) = self.search(
+                        game,
+                        null_frame,
+                        current_player,
+                        eval_cache.as_deref_mut(),
+                        algorithm,
+                    );
+
+                    depth_best_score = score;
+
+                    if depth_best_score < beta {
+                        frame.beta = depth_best_score;
+                    } else {
+                        frame.alpha = depth_best_score;
+                        depth_best_move = returned_move;
+                    }
+
+                    if depth_best_move.is_none() {
+                        depth_best_move = returned_move;
+                    }
+                }
+            } else {
+                depth_best_move = self
+                    .search(
+                        game,
+                        frame,
+                        current_player,
+                        eval_cache.as_deref_mut(),
+                        algorithm,
+                    )
+                    .1;
+            }
 
             if let Some(m) = depth_best_move {
                 best_move = Some(m);

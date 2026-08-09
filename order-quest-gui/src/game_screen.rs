@@ -166,6 +166,11 @@ impl GameScreenState {
                     poset_game::agents::minimax::SearchAlgorithm::Pvs,
                     "PVS",
                 );
+                ui.selectable_value(
+                    &mut minimax_config.search_algorithm,
+                    poset_game::agents::minimax::SearchAlgorithm::Mtdf,
+                    "MTD(f)",
+                );
             });
         ui.checkbox(&mut minimax_config.eval_cache, "Evaluation Cache");
         ui.checkbox(&mut minimax_config.iter_deep, "Iterative Deepening");
