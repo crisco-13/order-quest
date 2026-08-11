@@ -1252,3 +1252,273 @@ mod tests {
         assert!(p.is_valid());
     }
 }
+
+#[cfg(test)]
+mod relational_query_tests {
+    use super::*;
+    use crate::game::board::Position;
+
+    // ---- fixtures ----
+
+    /// a < b < c
+    fn chain_poset() -> Poset<char> {
+        Poset::from_covers_unchecked([('a', 'b'), ('b', 'c')])
+    }
+
+    /// a < b, a < c, b < d, c < d — b and c are incomparable
+    fn diamond_poset() -> Poset<char> {
+        Poset::from_covers_unchecked([('a', 'b'), ('a', 'c'), ('b', 'd'), ('c', 'd')])
+    }
+
+    /// two disjoint chains: a < b, and x < y < z
+    fn multi_component_poset() -> Poset<char> {
+        Poset::from_covers_unchecked([('a', 'b'), ('x', 'y'), ('y', 'z')])
+    }
+
+    /// Production-shaped fixture rather than a hand-built one — exercises
+    /// the gravity-constrained cover structure boards actually have.
+    fn gravity_board_poset() -> Poset<Position> {
+        let (poset, _winning_sets) = crate::examples::mnk::m_n_k_board_config(4, 4, 3, true);
+        poset
+    }
+
+    fn set_contains<T: Eq + std::hash::Hash + Clone>(
+        poset: &Poset<T>,
+        set: &fixedbitset::FixedBitSet,
+        element: &T,
+    ) -> bool {
+        poset
+            .get_index(element)
+            .is_some_and(|idx| set.contains(idx.index()))
+    }
+
+    // ---- harness ----
+
+    /// Runs every relational query against `poset` once before `build_cache()`
+    /// (forcing the DFS/stack fallback) and once after (hitting the cache),
+    /// asserting the two agree for every pair in `elements`.
+    fn assert_cache_matches_uncached<T>(poset: &mut Poset<T>, elements: &[T])
+    where
+        T: Eq + std::hash::Hash + Clone,
+    {
+        fn snapshot<T: Eq + std::hash::Hash + Clone>(
+            poset: &Poset<T>,
+            elements: &[T],
+        ) -> (
+            Vec<Option<std::cmp::Ordering>>,
+            Vec<Option<usize>>,
+            Vec<Option<fixedbitset::FixedBitSet>>,
+            Vec<Option<fixedbitset::FixedBitSet>>,
+            Vec<Option<usize>>,
+            Vec<Option<usize>>,
+        ) {
+            let mut compares = Vec::new();
+            let mut intervals = Vec::new();
+            let mut lowers_bitset = Vec::new();
+            let mut uppers_bitset = Vec::new();
+            let mut lowers_size = Vec::new();
+            let mut uppers_size = Vec::new();
+
+            for a in elements {
+                lowers_bitset.push(poset.lower_set_bitset_ref(a).map(Cow::into_owned));
+                uppers_bitset.push(poset.upper_set_bitset_ref(a).map(Cow::into_owned));
+                lowers_size.push(poset.lower_set_size(a));
+                uppers_size.push(poset.upper_set_size(a));
+                for b in elements {
+                    compares.push(poset.compare(a, b));
+                    intervals.push(poset.interval_size(a, b));
+                }
+            }
+
+            (
+                compares,
+                intervals,
+                lowers_bitset,
+                uppers_bitset,
+                lowers_size,
+                uppers_size,
+            )
+        }
+
+        let before = snapshot(poset, elements);
+        poset.build_cache();
+        let after = snapshot(poset, elements);
+
+        assert_eq!(before.0, after.0, "compare() diverged after build_cache()");
+        assert_eq!(
+            before.1, after.1,
+            "interval_size() diverged after build_cache()"
+        );
+        assert_eq!(
+            before.2, after.2,
+            "lower_set_bitset_ref() diverged after build_cache()"
+        );
+        assert_eq!(
+            before.3, after.3,
+            "upper_set_bitset_ref() diverged after build_cache()"
+        );
+        assert_eq!(
+            before.4, after.4,
+            "lower_set_size() diverged after build_cache()"
+        );
+        assert_eq!(
+            before.5, after.5,
+            "upper_set_size() diverged after build_cache()"
+        );
+    }
+
+    // ================================================================
+    // Oracle: cached results must match the uncached fallback exactly.
+    // ================================================================
+    mod oracle {
+        use super::*;
+
+        #[test]
+        fn chain_cache_matches_uncached() {
+            let mut p = chain_poset();
+            assert_cache_matches_uncached(&mut p, &['a', 'b', 'c']);
+        }
+
+        #[test]
+        fn diamond_cache_matches_uncached() {
+            let mut p = diamond_poset();
+            assert_cache_matches_uncached(&mut p, &['a', 'b', 'c', 'd']);
+        }
+
+        #[test]
+        fn multi_component_cache_matches_uncached() {
+            let mut p = multi_component_poset();
+            assert_cache_matches_uncached(&mut p, &['a', 'b', 'x', 'y', 'z']);
+        }
+
+        #[test]
+        fn gravity_board_cache_matches_uncached() {
+            let mut p = gravity_board_poset();
+            let elements: Vec<Position> = p.elements().copied().collect();
+            assert_cache_matches_uncached(&mut p, &elements);
+        }
+    }
+
+    // ================================================================
+    // Hand-verified: expected values worked out independently on the
+    // diamond, which is small enough to check by hand.
+    // ================================================================
+    mod hand_verified {
+        use super::*;
+
+        #[test]
+        fn diamond_compare_and_interval() {
+            let mut p = diamond_poset();
+            p.build_cache();
+
+            // b and c: same rank, no path either direction.
+            assert_eq!(p.compare(&'b', &'c'), None);
+
+            // [a, d] spans the whole diamond.
+            assert_eq!(p.interval_size(&'a', &'d'), Some(4));
+
+            // [b, c]: incomparable endpoints, empty interval.
+            assert_eq!(p.interval_size(&'b', &'c'), Some(0));
+
+            let lower_d = p.lower_set_bitset_ref(&'d').unwrap();
+            assert!(set_contains(&p, &lower_d, &'a'));
+        }
+    }
+
+    // ================================================================
+    // Properties: invariants that should hold regardless of poset shape.
+    // ================================================================
+    mod properties {
+        use super::*;
+
+        #[test]
+        fn compare_is_reflexive() {
+            let mut p = diamond_poset();
+            p.build_cache();
+            for e in ['a', 'b', 'c', 'd'] {
+                assert_eq!(p.compare(&e, &e), Some(std::cmp::Ordering::Equal));
+            }
+        }
+
+        #[test]
+        fn compare_is_antisymmetric() {
+            let mut p = diamond_poset();
+            p.build_cache();
+            for a in ['a', 'b', 'c', 'd'] {
+                for b in ['a', 'b', 'c', 'd'] {
+                    if p.compare(&a, &b) == Some(std::cmp::Ordering::Greater) {
+                        assert_eq!(p.compare(&b, &a), Some(std::cmp::Ordering::Less))
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn incomparable_pairs_have_empty_interval() {
+            let mut p = diamond_poset();
+            p.build_cache();
+            for a in ['a', 'b', 'c', 'd'] {
+                for b in ['a', 'b', 'c', 'd'] {
+                    if p.compare(&a, &b).is_none() {
+                        assert_eq!(p.interval_size(&a, &b), Some(0));
+                    }
+                }
+            }
+        }
+    }
+
+    // ================================================================
+    // Cache invalidation: every real mutation must clear the cache.
+    // ================================================================
+    mod cache_invalidation {
+        use super::*;
+
+        fn cached_diamond() -> Poset<char> {
+            let mut p = diamond_poset();
+            p.build_cache();
+            assert!(
+                p.transitive_closure_cache.is_some(),
+                "precondition: cache should be built"
+            );
+            p
+        }
+
+        #[test]
+        fn add_element_clears_cache() {
+            let mut p = cached_diamond();
+            p.add_element('e');
+            assert!(p.transitive_closure_cache.is_none());
+        }
+
+        #[test]
+        fn add_cover_unchecked_clears_cache() {
+            let mut p = cached_diamond();
+            p.add_cover_unchecked('a', 'b');
+            assert!(p.transitive_closure_cache.is_none());
+        }
+
+        #[test]
+        fn add_cover_checked_success_clears_cache() {
+            let mut p = cached_diamond();
+            let _ = p.add_cover_checked('a', 'b');
+            assert!(p.transitive_closure_cache.is_none());
+        }
+
+        #[test]
+        fn remove_element_clears_cache() {
+            let mut p = cached_diamond();
+            p.add_element('e');
+            p.remove_element(&'e');
+            assert!(p.transitive_closure_cache.is_none());
+        }
+
+        #[test]
+        fn failed_add_cover_checked_does_not_invalidate_cache() {
+            let mut p = diamond_poset();
+            p.build_cache();
+            let result = p.add_cover_checked('a', 'd'); // redundant cover
+            assert!(result.is_err());
+            assert!(p.transitive_closure_cache.is_some());
+        }
+    }
+}
