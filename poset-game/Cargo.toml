@@ -8,3 +8,4 @@ petgraph = "0.8.3"
 thiserror = "2.0.18"
 serde = { workspace = true }
 rand = "0.10.1"
+fixedbitset = "0.5.7"

@@ -2571,6 +2571,7 @@ dependencies = [
 name = "poset-game"
 version = "0.1.0"
 dependencies = [
+ "fixedbitset",
  "petgraph",
  "rand 0.10.2",
  "serde",

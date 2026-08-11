@@ -3,11 +3,9 @@ use std::{
     hash::Hash,
 };
 
+use fixedbitset::FixedBitSet;
 use petgraph::{
-    graph::NodeIndex,
-    prelude::{DiGraph, StableDiGraph},
-    unionfind::UnionFind,
-    visit::NodeIndexable,
+    graph::NodeIndex, prelude::StableDiGraph, unionfind::UnionFind, visit::NodeIndexable,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -25,15 +23,26 @@ pub enum PosetError {
 /// represented as the [transitive reduction](https://en.wikipedia.org/wiki/Transitive_reduction)
 /// of its associated [directed acyclic graph](https://en.wikipedia.org/wiki/Directed_acyclic_graph) (DAG).
 ///
-/// This struct maintains a poset via its cover relation, storing the covering graph
-/// where an edge from `a` to `b` indicates that `a` is covered by `b` (i.e., `b > a` and
+/// This struct maintains a poset via its cover relation. The covering graph is directed
+/// such that an edge from `a` to `b` indicates that `a` is covered by `b` (i.e., `b > a` and
 /// there is no element `c` such that `b > c > a`).
 ///
 /// # Implementation Details
 ///
-/// The poset uses a dual representation:
-/// - `cover_graph`: A directed graph storing the cover relation topology.
-/// - `node_indices`: A hash map for O(1) lookups of element positions in the graph.
+/// The poset utilizes multiple internal representations for efficiency:
+/// - `cover_graph`: A directed graph storing the core topology of the cover relation.
+/// - `node_indices`: A hash map for O(1) lookups of an element's graph index.
+/// - `transitive_closure_cache`: An optional cache of the graph's transitive closure.
+///
+/// # Caching Strategy
+///
+/// To optimize relational queries, the poset can precompute its transitive closure via
+/// [`Self::build_cache()`]. When the cache is active, methods like [`Self::compare`] and
+/// [`Self::interval_size`] operate in O(1) time.
+///
+/// To guarantee correctness, any mutation to the poset (e.g., adding or removing elements
+/// or covers) automatically clears the cache. Subsequent queries will safely fall back to
+/// O(|V| + |E|) graph traversals until the cache is explicitly rebuilt.
 ///
 /// # Generic Parameters
 ///
@@ -44,6 +53,7 @@ pub enum PosetError {
 pub struct Poset<T: Eq + Hash + Clone> {
     cover_graph: StableDiGraph<T, ()>,
     node_indices: HashMap<T, NodeIndex>,
+    transitive_closure_cache: Option<TransitiveClosure>,
 }
 
 impl<T: Eq + Hash + Clone> Poset<T> {
@@ -52,6 +62,7 @@ impl<T: Eq + Hash + Clone> Poset<T> {
         Self {
             cover_graph: StableDiGraph::new(),
             node_indices: HashMap::new(),
+            transitive_closure_cache: None,
         }
     }
 
@@ -68,6 +79,8 @@ impl<T: Eq + Hash + Clone> Poset<T> {
     /// Adds an element to the poset.
     ///
     /// Returns `true` if the element was newly inserted, `false` if it already existed.
+    ///
+    /// *Note*: if a new element is inserted then the transitive closure cache will be cleared.
     pub fn add_element(&mut self, a: T) -> bool {
         self.get_or_add_element(a).1
     }
@@ -77,6 +90,8 @@ impl<T: Eq + Hash + Clone> Poset<T> {
         if let Some(idx) = self.get_index(&element) {
             (idx, false)
         } else {
+            self.clear_cache();
+
             let idx = self.cover_graph.add_node(element.clone());
             self.node_indices.insert(element, idx);
             (idx, true)
@@ -86,6 +101,8 @@ impl<T: Eq + Hash + Clone> Poset<T> {
     ///
     /// Adds an edge from `a` to `b` in the cover graph, indicating that `b` covers `a`.
     /// Both elements are added to the poset if not already present.
+    ///
+    /// *Note*: Calling this method will clear the transitive closure cache.  
     ///
     /// # Safety
     ///
@@ -97,6 +114,8 @@ impl<T: Eq + Hash + Clone> Poset<T> {
     /// ensure these invariants hold, or the poset may become malformed and other methods
     /// may produce incorrect results.
     pub fn add_cover_unchecked(&mut self, a: T, b: T) {
+        self.clear_cache();
+
         let a_idx = self.get_or_add_element(a).0;
         let b_idx = self.get_or_add_element(b).0;
         self.cover_graph.update_edge(a_idx, b_idx, ());
@@ -108,8 +127,8 @@ impl<T: Eq + Hash + Clone> Poset<T> {
     /// Both elements are added to the poset if not already present. If the edge would
     /// cause an invalid poset, then removes it and returns an error.
     ///
-    /// *Note*: if the cover would introduce a new element, the only way to fail validation
-    /// is if `a == b`, in this case the element is not added and an error is returned.
+    /// *Note*: if a cover relation is succesfully added, this method will clear the
+    /// transitive closure cache.
     ///
     /// # Performance
     ///
@@ -123,6 +142,9 @@ impl<T: Eq + Hash + Clone> Poset<T> {
     ///
     /// This method returns an error if the added cover would cause a cycle in the underlying
     /// graph, or if it would cause that graph to no longer be transitively reduced.
+    ///
+    /// *Note*: if the cover would introduce a new element, the only way to fail validation
+    /// is if `a == b`, in this case the element is not added and an error is returned.
     pub fn add_cover_checked(&mut self, a: T, b: T) -> Result<(), PosetError> {
         if a == b {
             return Err(PosetError::CycleDetected);
@@ -138,14 +160,21 @@ impl<T: Eq + Hash + Clone> Poset<T> {
             self.cover_graph.remove_edge(e);
             return Err(PosetError::RedundantPathDetected);
         }
+
+        self.clear_cache();
+
         Ok(())
     }
 
     /// Removes an element and all its adjacent cover relations from the poset.
     ///
     /// Returns `true` if the element was found and removed, `false` if it did not exist.
+    ///
+    /// *Note*: if an element is removed then the transitive closure cache will be cleared.
     pub fn remove_element(&mut self, a: &T) -> bool {
         if let Some(idx) = self.get_index(a) {
+            self.clear_cache();
+
             self.cover_graph.remove_node(idx);
             self.node_indices.remove(a);
             true
@@ -165,6 +194,7 @@ impl<T: Eq + Hash + Clone> Poset<T> {
         Self {
             cover_graph,
             node_indices,
+            transitive_closure_cache: None,
         }
     }
 
@@ -225,6 +255,99 @@ impl<T: Eq + Hash + Clone> Poset<T> {
             poset.add_element(e);
             poset
         })
+    }
+
+    /// Computes and caches the transitive closure of the poset.
+    ///
+    /// This method precalculates the complete lower and upper sets for all elements using a
+    /// topological sort. Once called, subsequent relational queries (`compare`, `lower_set`,
+    /// `upper_set`, `interval_size`) will operate in O(1) time.
+    ///
+    /// # Performance
+    ///
+    /// The computation runs in O((|V| + |E|)·|V|) time and uses O(|V|²) memory space, where |V|
+    /// is the active node count and |E| is the number of cover relations.
+    ///
+    /// Note that any structural mutation to the poset will automatically clear this cache.
+    pub fn build_cache(&mut self) {
+        let max_node_index = self.cover_graph.node_bound();
+        let nodes: Vec<_> = self.cover_graph.node_indices().collect();
+
+        let mut lower_sets = vec![FixedBitSet::with_capacity(max_node_index); max_node_index];
+        let mut upper_sets = vec![FixedBitSet::with_capacity(max_node_index); max_node_index];
+
+        let mut in_degrees = vec![0; max_node_index];
+        for node in &nodes {
+            in_degrees[node.index()] = self
+                .cover_graph
+                .neighbors_directed(*node, petgraph::Incoming)
+                .count();
+        }
+
+        let mut queue: Vec<_> = nodes
+            .iter()
+            .filter(|n| in_degrees[n.index()] == 0)
+            .copied()
+            .collect();
+
+        while let Some(node) = queue.pop() {
+            lower_sets[node.index()].insert(node.index());
+
+            let node_lower_set = lower_sets[node.index()].clone();
+
+            for neighbor in self
+                .cover_graph
+                .neighbors_directed(node, petgraph::Outgoing)
+            {
+                lower_sets[neighbor.index()] |= &node_lower_set;
+
+                in_degrees[neighbor.index()] -= 1;
+                if in_degrees[neighbor.index()] == 0 {
+                    queue.push(neighbor);
+                }
+            }
+        }
+
+        let mut out_degrees = vec![0; max_node_index];
+        for node in nodes.iter() {
+            out_degrees[node.index()] = self
+                .cover_graph
+                .neighbors_directed(*node, petgraph::Outgoing)
+                .count();
+        }
+
+        let mut queue: Vec<_> = nodes
+            .iter()
+            .filter(|n| out_degrees[n.index()] == 0)
+            .copied()
+            .collect();
+
+        while let Some(node) = queue.pop() {
+            upper_sets[node.index()].insert(node.index());
+
+            let node_upper_set = upper_sets[node.index()].clone();
+
+            for neighbor in self
+                .cover_graph
+                .neighbors_directed(node, petgraph::Incoming)
+            {
+                upper_sets[neighbor.index()] |= &node_upper_set;
+
+                out_degrees[neighbor.index()] -= 1;
+                if out_degrees[neighbor.index()] == 0 {
+                    queue.push(neighbor);
+                }
+            }
+        }
+
+        self.transitive_closure_cache = Some(TransitiveClosure {
+            lower_sets,
+            upper_sets,
+        });
+    }
+
+    pub fn clear_cache(&mut self) {
+        self.transitive_closure_cache = None;
     }
 
     /// Checks where the poset is the empty poset.
@@ -310,6 +433,62 @@ impl<T: Eq + Hash + Clone> Poset<T> {
         })
     }
 
+    /// Returns the comparison between two elements `a` and `b` according to the partial order relation.
+    ///
+    /// Returns `Some(Ordering::Equal)` if `a = b`, `Some(Ordering::Greater)` if `a > b`, `Some(Ordering::Less)`
+    /// if `a < b`, and `None` if `a` and `b` are in comparable. The latter includes the case when
+    /// `a` or `b` are not in the poset.
+    ///
+    /// # Performance
+    ///
+    /// This operation is O(1) if the poset's cache has already been initialized, otherwise it is
+    /// O(|V| + |E|) where |V| is the number of nodes and |E| the number of edges of the underlying
+    /// poset's graph (poset elements and covers respectively). When using this method many times
+    /// it is highly recommended first initializing  the cache with [`Self::build_cache()`].
+    pub fn compare(&self, a: &T, b: &T) -> Option<std::cmp::Ordering> {
+        if !self.contains_element(a) || !self.contains_element(b) {
+            return None;
+        }
+
+        if a == b {
+            return Some(std::cmp::Ordering::Equal);
+        }
+
+        let (a_index, b_index) = (self.node_indices[a], self.node_indices[b]);
+
+        match &self.transitive_closure_cache {
+            Some(cache) => {
+                if cache.lower_sets[a_index.index()].contains(b_index.index()) {
+                    Some(std::cmp::Ordering::Greater)
+                } else if cache.lower_sets[b_index.index()].contains(a_index.index()) {
+                    Some(std::cmp::Ordering::Less)
+                } else {
+                    None
+                }
+            }
+            None => {
+                let mut space = petgraph::algo::DfsSpace::new(&self.cover_graph);
+                if petgraph::algo::has_path_connecting(
+                    &self.cover_graph,
+                    a_index,
+                    b_index,
+                    Some(&mut space),
+                ) {
+                    Some(std::cmp::Ordering::Less)
+                } else if petgraph::algo::has_path_connecting(
+                    &self.cover_graph,
+                    b_index,
+                    a_index,
+                    Some(&mut space),
+                ) {
+                    Some(std::cmp::Ordering::Greater)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
     /// Returns an iterator over the set of elements covered by a given element.
     ///
     /// Specifically, returns all elements `b` such that `element` covers `b`.
@@ -340,6 +519,80 @@ impl<T: Eq + Hash + Clone> Poset<T> {
         })
     }
 
+    /// Returns the lower set of the given element.
+    ///
+    /// The lower set of `x` is the set of all elements `y` in the poset such that `y <= x`.
+    /// Returns `None` if the element does not exist in the poset.
+    ///
+    /// # Performance
+    ///
+    /// O(1) if `build_cache` has been executed. Otherwise, falls back to a graph traversal
+    /// taking O(|V| + |E|) time.
+    pub fn lower_set(&self, element: &T) -> Option<FixedBitSet> {
+        if !self.contains_element(element) {
+            return None;
+        }
+
+        let element_index = self.get_index(element).unwrap();
+
+        match &self.transitive_closure_cache {
+            Some(cache) => Some(cache.lower_sets[element_index.index()].clone()),
+            None => {
+                let mut reachable = FixedBitSet::with_capacity(self.cover_graph.node_bound());
+                let mut stack = vec![element_index];
+                while let Some(node) = stack.pop() {
+                    if !reachable.contains(node.index()) {
+                        reachable.insert(node.index());
+                        for neighbor in self
+                            .cover_graph
+                            .neighbors_directed(node, petgraph::Outgoing)
+                        {
+                            stack.push(neighbor);
+                        }
+                    }
+                }
+                Some(reachable)
+            }
+        }
+    }
+
+    /// Returns the upper set of the given element.
+    ///
+    /// The upper set of `x` is the set of all elements `y` in the poset such that `y >= x`.
+    /// Returns `None` if the element does not exist in the poset.
+    ///
+    /// # Performance
+    ///
+    /// O(1) if `build_cache` has been executed. Otherwise, falls back to a graph traversal
+    /// taking O(|V| + |E|) time.
+    pub fn upper_set(&self, element: &T) -> Option<FixedBitSet> {
+        if !self.contains_element(element) {
+            return None;
+        }
+
+        let element_index = self.get_index(element).unwrap();
+
+        match &self.transitive_closure_cache {
+            Some(cache) => Some(cache.upper_sets[element_index.index()].clone()),
+            None => {
+                let mut reachable = FixedBitSet::with_capacity(self.cover_graph.node_bound());
+                let mut stack = vec![element_index];
+                while let Some(node) = stack.pop() {
+                    if !reachable.contains(node.index()) {
+                        reachable.insert(node.index());
+                        for neighbor in self
+                            .cover_graph
+                            .neighbors_directed(node, petgraph::Incoming)
+                        {
+                            stack.push(neighbor);
+                        }
+                    }
+                }
+                Some(reachable)
+            }
+        }
+    }
+
     /// Returns an iterator over all elements in the poset.
     ///
     /// The order of elements is arbitrary and may change between invocations.
@@ -350,6 +603,45 @@ impl<T: Eq + Hash + Clone> Poset<T> {
     /// Returns the number of elements in the poset.
     pub fn element_count(&self) -> usize {
         self.cover_graph.node_count()
+    }
+
+    /// Returns the number of elements in the interval `[a, b]`.
+    ///
+    /// The interval `[a, b]` is the set of elements `x` such that `a <= x <= b`. If `a = b`,
+    /// the interval only contains `a` and the returned value is `Some(1)`; if `a` and `b` are
+    /// not comparable, the interval is the empty set and the returned value is `Some(0)`; if
+    /// either `a` or `b` are not in the poset the returned value is `None`.
+    ///
+    /// # Performance
+    ///
+    /// This operation is O(1) if the poset's cache has already been initialized, otherwise it is
+    /// O(|V| + |E|) where |V| is the number of nodes and |E| the number of edges of the underlying
+    /// poset's graph (poset elements and covers respectively). When using this method many times
+    /// it is highly recommended first initializing the cache with [`Self::build_cache()`].
+    pub fn interval_size(&self, a: &T, b: &T) -> Option<usize> {
+        if !self.contains_element(a) || !self.contains_element(b) {
+            return None;
+        }
+
+        if a == b {
+            return Some(1);
+        }
+
+        let (a_index, b_index) = (self.node_indices[a], self.node_indices[b]);
+
+        match &self.transitive_closure_cache {
+            Some(cache) => Some(
+                cache.upper_sets[a_index.index()]
+                    .intersection(&cache.lower_sets[b_index.index()])
+                    .count(),
+            ),
+            None => Some(
+                self.upper_set(a)
+                    .unwrap()
+                    .intersection(&self.lower_set(b).unwrap())
+                    .count(),
+            ),
+        }
     }
 
     /// Returns an iterator over all covers in the poset.
@@ -569,6 +861,18 @@ impl<T: Clone + Eq + Hash> TryFrom<PosetData<T>> for Poset<T> {
         }
         Ok(poset)
     }
+}
+
+/// Stores the transitive closure of the poset as contiguous bitsets.
+///
+/// Providing O(1) indexed lookups, this struct prevents repeated graph traversals
+/// when querying partial order relations.
+#[derive(Debug, Clone)]
+struct TransitiveClosure {
+    /// Maps a `NodeIndex` to a bitset of all elements less than or equal to it.
+    lower_sets: Vec<FixedBitSet>,
+    /// Maps a `NodeIndex` to a bitset of all elements greater than or equal to it.
+    upper_sets: Vec<FixedBitSet>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
