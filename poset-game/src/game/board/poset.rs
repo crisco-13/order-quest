@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     collections::{HashMap, VecDeque},
     hash::Hash,
 };
@@ -519,64 +520,60 @@ impl<T: Eq + Hash + Clone> Poset<T> {
         })
     }
 
-    /// Returns the lower set of the given element.
+    /// Returns an iterator over the elements in the lower set of the given element.
     ///
     /// The lower set of `x` is the set of all elements `y` in the poset such that `y <= x`.
     /// Returns `None` if the element does not exist in the poset.
     ///
     /// # Performance
     ///
-    /// O(1) if `build_cache` has been executed. Otherwise, falls back to a graph traversal
-    /// taking O(|V| + |E|) time.
-    pub fn lower_set(&self, element: &T) -> Option<FixedBitSet> {
-        if !self.contains_element(element) {
-            return None;
-        }
-
-        let element_index = self.get_index(element).unwrap();
-
-        match &self.transitive_closure_cache {
-            Some(cache) => Some(cache.lower_sets[element_index.index()].clone()),
-            None => {
-                let mut reachable = FixedBitSet::with_capacity(self.cover_graph.node_bound());
-                let mut stack = vec![element_index];
-                while let Some(node) = stack.pop() {
-                    if !reachable.contains(node.index()) {
-                        reachable.insert(node.index());
-                        for neighbor in self
-                            .cover_graph
-                            .neighbors_directed(node, petgraph::Outgoing)
-                        {
-                            stack.push(neighbor);
-                        }
-                    }
-                }
-                Some(reachable)
-            }
-        }
+    /// Producing the underlying set is O(1), else O(|V| + |E|); iterating the result to
+    /// completion costs O(k) additional, where k is the size of the lower set.
+    pub fn lower_set(&self, element: &T) -> Option<impl Iterator<Item = &T> + '_> {
+        let idx = self.get_index(element)?;
+        let indices: Vec<usize> = self.lower_set_by_index(idx).ones().collect();
+        Some(
+            indices
+                .into_iter()
+                .filter_map(move |i| self.get_element(&NodeIndex::new(i))),
+        )
     }
 
-    /// Returns the upper set of the given element.
+    /// Returns an iterator over the elements in the upper set of the given element.
     ///
     /// The upper set of `x` is the set of all elements `y` in the poset such that `y >= x`.
     /// Returns `None` if the element does not exist in the poset.
     ///
     /// # Performance
     ///
-    /// O(1) if `build_cache` has been executed. Otherwise, falls back to a graph traversal
-    /// taking O(|V| + |E|) time.
-    pub fn upper_set(&self, element: &T) -> Option<FixedBitSet> {
-        if !self.contains_element(element) {
-            return None;
-        }
+    /// Producing the underlying set is O(1), else O(|V| + |E|); iterating the result to
+    /// completion costs O(k) additional, where k is the size of the upper set.
+    pub fn upper_set(&self, element: &T) -> Option<impl Iterator<Item = &T>> {
+        let idx = self.get_index(element)?;
+        let indices: Vec<usize> = self.upper_set_by_index(idx).ones().collect();
+        Some(
+            indices
+                .into_iter()
+                .filter_map(move |i| self.get_element(&NodeIndex::new(i))),
+        )
+    }
 
-        let element_index = self.get_index(element).unwrap();
+    fn lower_set_bitset_ref(&self, element: &T) -> Option<Cow<'_, FixedBitSet>> {
+        self.get_index(element)
+            .map(|idx| self.lower_set_by_index(idx))
+    }
 
+    fn upper_set_bitset_ref(&self, element: &T) -> Option<Cow<'_, FixedBitSet>> {
+        self.get_index(element)
+            .map(|idx| self.upper_set_by_index(idx))
+    }
+
+    fn lower_set_by_index(&self, element_idx: NodeIndex) -> Cow<'_, FixedBitSet> {
         match &self.transitive_closure_cache {
-            Some(cache) => Some(cache.upper_sets[element_index.index()].clone()),
+            Some(cache) => Cow::Borrowed(&cache.lower_sets[element_idx.index()]),
             None => {
                 let mut reachable = FixedBitSet::with_capacity(self.cover_graph.node_bound());
-                let mut stack = vec![element_index];
+                let mut stack = vec![element_idx];
                 while let Some(node) = stack.pop() {
                     if !reachable.contains(node.index()) {
                         reachable.insert(node.index());
@@ -588,7 +585,29 @@ impl<T: Eq + Hash + Clone> Poset<T> {
                         }
                     }
                 }
-                Some(reachable)
+                Cow::Owned(reachable)
+            }
+        }
+    }
+
+    fn upper_set_by_index(&self, element_idx: NodeIndex) -> Cow<'_, FixedBitSet> {
+        match &self.transitive_closure_cache {
+            Some(cache) => Cow::Borrowed(&cache.upper_sets[element_idx.index()]),
+            None => {
+                let mut reachable = FixedBitSet::with_capacity(self.cover_graph.node_bound());
+                let mut stack = vec![element_idx];
+                while let Some(node) = stack.pop() {
+                    if !reachable.contains(node.index()) {
+                        reachable.insert(node.index());
+                        for neighbor in self
+                            .cover_graph
+                            .neighbors_directed(node, petgraph::Outgoing)
+                        {
+                            stack.push(neighbor);
+                        }
+                    }
+                }
+                Cow::Owned(reachable)
             }
         }
     }
@@ -605,6 +624,34 @@ impl<T: Eq + Hash + Clone> Poset<T> {
         self.cover_graph.node_count()
     }
 
+    /// Returns the size of the lower set of the given element.
+    ///
+    /// The lower set of `x` is the set of all elements `y` in the poset such that `y <= x`.
+    /// Returns `None` if the element does not exist in the poset.
+    ///
+    /// # Performance
+    ///
+    /// O(1) if `build_cache` has been executed. Otherwise, falls back to a graph traversal
+    /// taking O(|V| + |E|) time.
+    pub fn lower_set_size(&self, element: &T) -> Option<usize> {
+        self.lower_set_bitset_ref(element)
+            .map(|fbs| fbs.count_ones(..))
+    }
+
+    /// Returns the size of the upper set of the given element.
+    ///
+    /// The upper set of `x` is the set of all elements `y` in the poset such that `y >= x`.
+    /// Returns `None` if the element does not exist in the poset.
+    ///
+    /// # Performance
+    ///
+    /// O(1) if `build_cache` has been executed. Otherwise, falls back to a graph traversal
+    /// taking O(|V| + |E|) time.
+    pub fn upper_set_size(&self, element: &T) -> Option<usize> {
+        self.upper_set_bitset_ref(element)
+            .map(|fbs| fbs.count_ones(..))
+    }
+
     /// Returns the number of elements in the interval `[a, b]`.
     ///
     /// The interval `[a, b]` is the set of elements `x` such that `a <= x <= b`. If `a = b`,
@@ -619,29 +666,16 @@ impl<T: Eq + Hash + Clone> Poset<T> {
     /// poset's graph (poset elements and covers respectively). When using this method many times
     /// it is highly recommended first initializing the cache with [`Self::build_cache()`].
     pub fn interval_size(&self, a: &T, b: &T) -> Option<usize> {
-        if !self.contains_element(a) || !self.contains_element(b) {
-            return None;
-        }
-
-        if a == b {
+        let a_idx = self.get_index(a)?;
+        let b_idx = self.get_index(b)?;
+        if a_idx == b_idx {
             return Some(1);
         }
-
-        let (a_index, b_index) = (self.node_indices[a], self.node_indices[b]);
-
-        match &self.transitive_closure_cache {
-            Some(cache) => Some(
-                cache.upper_sets[a_index.index()]
-                    .intersection(&cache.lower_sets[b_index.index()])
-                    .count(),
-            ),
-            None => Some(
-                self.upper_set(a)
-                    .unwrap()
-                    .intersection(&self.lower_set(b).unwrap())
-                    .count(),
-            ),
-        }
+        Some(
+            self.upper_set_by_index(a_idx)
+                .intersection(&self.lower_set_by_index(b_idx))
+                .count(),
+        )
     }
 
     /// Returns an iterator over all covers in the poset.
